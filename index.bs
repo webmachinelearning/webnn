@@ -4601,14 +4601,17 @@ partial dictionary MLOpSupportLimits {
 
 
 ### dequantizeLinear ### {#api-mlgraphbuilder-dequantizelinear}
-Dequantizes a quantized integer or low-precision floating point tensor to a floating point tensor using the scale and zero-point bias, where `output = (input - zeroPoint) * scale`. The {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/scale}} and {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/zeroPoint}} tensors can be smaller than the {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/input}} tensor as they are [=blockwise broadcastable=]. The {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/input}} and {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/zeroPoint}} values are converted to the [=MLOperand/dataType=] of {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/scale}} before the subtraction, and the arithmetic is performed in that data type.
+Dequantizes a quantized integer or low-precision floating point tensor to a floating point tensor using the scale and zero-point bias, where `output = (input - zeroPoint) * scale`. The {{MLGraphBuilder/dequantizeLinear(input, scale, options)/scale}} and {{MLQuantizeDequantizeLinearOptions/zeroPoint}} tensors can be smaller than the {{MLGraphBuilder/dequantizeLinear(input, scale, options)/input}} tensor as they are [=blockwise broadcastable=]. The {{MLGraphBuilder/dequantizeLinear(input, scale, options)/input}} and {{MLQuantizeDequantizeLinearOptions/zeroPoint}} values are converted to the [=MLOperand/dataType=] of {{MLGraphBuilder/dequantizeLinear(input, scale, options)/scale}} before the subtraction, and the arithmetic is performed in that data type. When {{MLQuantizeDequantizeLinearOptions/zeroPoint}} is not specified, the computation is done as if it is a tensor of zeros, i.e. `output = input * scale`.
 
 <script type=idl>
+dictionary MLQuantizeDequantizeLinearOptions : MLOperatorOptions {
+  MLOperand zeroPoint;
+};
+
 partial interface MLGraphBuilder {
   MLOperand dequantizeLinear(MLOperand input,
                              MLOperand scale,
-                             MLOperand zeroPoint,
-                             optional MLOperatorOptions options = {});
+                             optional MLQuantizeDequantizeLinearOptions options = {});
 };
 
 dictionary MLQuantizeDequantizeLinearSupportLimits {
@@ -4623,17 +4626,23 @@ partial dictionary MLOpSupportLimits {
 };
 </script>
 
-<div dfn-for="MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)" dfn-type=argument>
+{{MLQuantizeDequantizeLinearOptions}} has the following members:
+<dl dfn-type=dict-member dfn-for=MLQuantizeDequantizeLinearOptions>
+    : <dfn>zeroPoint</dfn>
+    ::
+        An {{MLOperand}}. The zero point tensor. For {{MLGraphBuilder/dequantizeLinear()}} it is subtracted from each input value, and for {{MLGraphBuilder/quantizeLinear()}} it is added to each rescaled input value. It has the same [=MLOperand/shape=] as the scale. When it is not specified, the computation is done as if it is a tensor of zeros with the same [=MLOperand/shape=] as the scale.
+</dl>
+
+<div dfn-for="MLGraphBuilder/dequantizeLinear(input, scale, options)" dfn-type=argument>
     **Arguments:**
         - <dfn>input</dfn>: an {{MLOperand}}. The input tensor.
         - <dfn>scale</dfn>: an {{MLOperand}}. The scale tensor to multiply each input value by after adjusting by the zero point. It must be [=blockwise broadcastable=] with the input. Values must be positive and nonzero, or else the behavior is [=implementation-defined=] (e.g. correct results, incorrect results, or compilation failure).
-        - <dfn>zeroPoint</dfn>: an {{MLOperand}}. The zero point tensor to subtract from each input value. It has the same [=MLOperand/shape=] as the scale.
-        - <dfn>options</dfn>: an {{MLOperatorOptions}}. Specifies the optional parameters of the operation.
+        - <dfn>options</dfn>: an optional {{MLQuantizeDequantizeLinearOptions}}. Specifies the optional parameters of the operation.
 
     **Returns:** an {{MLOperand}}. The output tensor that contains the dequantized values.
 </div>
 
-<table id=tensor-limits-dequantizelinear class='data' link-for="MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)">
+<table id=tensor-limits-dequantizelinear class='data' link-for="MLGraphBuilder/dequantizeLinear(input, scale, options)">
   <caption>Tensor limits for {{MLGraphBuilder/dequantizeLinear()}}</caption>
   <thead>
     <tr>
@@ -4659,7 +4668,7 @@ partial dictionary MLOpSupportLimits {
     <td>0 to 5</td>
   </tr>
   <tr>
-    <td>{{zeroPoint}}</td>
+    <td>{{MLQuantizeDequantizeLinearOptions/zeroPoint}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
     <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
@@ -4694,24 +4703,27 @@ partial dictionary MLOpSupportLimits {
 
 <details open algorithm>
   <summary>
-    The <dfn method for=MLGraphBuilder>dequantizeLinear(|input|, |scale|, |zeroPoint|, |options|)</dfn> method steps are:
+    The <dfn method for=MLGraphBuilder>dequantizeLinear(|input|, |scale|, |options|)</dfn> method steps are:
   </summary>
     1. If [=this=].{{MLGraphBuilder/[[hasBuilt]]}} is true, then [=exception/throw=] an "{{InvalidStateError}}" {{DOMException}}.
-    1. If [=MLGraphBuilder/validating operand=] with [=this=] and any of |input|, |scale|, and |zeroPoint| returns false, then [=exception/throw=] a {{TypeError}}.
+    1. If [=MLGraphBuilder/validating operand=] with [=this=] and any of |input|, |scale|, and |options|.{{MLQuantizeDequantizeLinearOptions/zeroPoint}} (if it [=map/exists=]) returns false, then [=exception/throw=] a {{TypeError}}.
     1. If |input|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
-    1. If |zeroPoint|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
-    1. If |zeroPoint|'s [=MLOperand/dataType=] is not equal to |input|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
-    1. If |scale|'s [=MLOperand/rank=] or |zeroPoint|'s [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
-    1. If |scale|'s [=MLOperand/shape=] is not [=list/equal=] to |zeroPoint|'s [=MLOperand/shape=], then [=exception/throw=] a {{TypeError}}.
+    1. If |scale|'s [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
     1. If [=blockwise broadcasting=] |scale|'s [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
-    1. If [=blockwise broadcasting=] |zeroPoint|'s [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
+    1. If |options|.{{MLQuantizeDequantizeLinearOptions/zeroPoint}} [=map/exists=], then:
+        1. If its [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
+        1. If its [=MLOperand/dataType=] is not equal to |input|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
+        1. If its [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
+        1. If its [=MLOperand/shape=] is not [=list/equal=] to |scale|'s [=MLOperand/shape=], then [=exception/throw=] a {{TypeError}}.
+        1. If [=blockwise broadcasting=] its [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
     1. Let |outputDescriptor| be the result of [=creating an MLOperandDescriptor=] given |scale|'s [=MLOperand/dataType=] and |input|'s [=MLOperand/shape=].
     1. *Make graph connections:*
         1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |outputDescriptor|.
-        1. Let |operator| be an [=operator=] for the "dequantizeLinear" operation, given |input|, |scale|, |zeroPoint|, and |options|.
+        1. Let |operator| be an [=operator=] for the "dequantizeLinear" operation, given |input|, |scale|, and |options|.
         1. Set |output|.{{MLOperand/[[operator]]}} to |operator|.
-        1. Set |operator|'s [=operator/input=] to |input|.
+        1. Set |operator|'s [=operator/inputs=] to |input| and |scale|.
+        1. If |options|.{{MLQuantizeDequantizeLinearOptions/zeroPoint}} [=map/exists=], then add it to |operator|'s [=operator/inputs=].
         1. Set |operator|'s [=operator/output=] to |output|.
     1. Return |output|.
 </details>
@@ -4722,11 +4734,15 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function dequantizeLinear(builder, input, scale, zeroPoint, options) {
+    function dequantizeLinear(builder, input, scale, options) {
       // output = (input - zeroPoint) * scale
+      // When options.zeroPoint is not specified: output = input * scale
       const floatInput = builder.cast(input, scale.dataType);
-      const floatZeroPoint = builder.cast(zeroPoint, scale.dataType);
       const upsampledScale = blockwiseExpand(builder, scale, input.shape);
+      if (options.zeroPoint === undefined) {
+        return builder.mul(floatInput, upsampledScale);
+      }
+      const floatZeroPoint = builder.cast(options.zeroPoint, scale.dataType);
       const upsampledZeroPoint =
         blockwiseExpand(builder, floatZeroPoint, input.shape);
       return builder.mul(
@@ -4793,18 +4809,18 @@ partial dictionary MLOpSupportLimits {
 
 
 ### quantizeLinear ### {#api-mlgraphbuilder-quantizelinear}
-Quantizes a floating point tensor to an integer or low-precision floating point tensor using the scale and zero-point bias (e.g. `output = clamp(roundEven(input / scale) + zeroPoint, 0, 255)` for "uint8", where the clamp bounds are the range of the output data type).  The *scale* and *zeroPoint* tensors can be smaller than the *input* tensor as they are [=blockwise broadcast=]. The *zeroPoint* values are converted to the [=MLOperand/dataType=] of *input* and the arithmetic is performed in that data type, then the result is converted to the [=MLOperand/dataType=] of *zeroPoint*.
+Quantizes a floating point tensor to an integer or low-precision floating point tensor using the scale and zero-point bias (e.g. `output = clamp(roundEven(input / scale) + zeroPoint, 0, 255)` for "uint8", where the clamp bounds are the range of the output data type).  The {{MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)/scale}} and {{MLQuantizeDequantizeLinearOptions/zeroPoint}} tensors can be smaller than the {{MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)/input}} tensor as they are [=blockwise broadcast=]. The {{MLQuantizeDequantizeLinearOptions/zeroPoint}} values are converted to the [=MLOperand/dataType=] of {{MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)/input}} and the arithmetic is performed in that data type, then the result is converted to {{MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)/outputDataType}}. When {{MLQuantizeDequantizeLinearOptions/zeroPoint}} is specified, its [=MLOperand/dataType=] must be equal to {{MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)/outputDataType}}. When {{MLQuantizeDequantizeLinearOptions/zeroPoint}} is not specified, the computation is done as if it is a tensor of zeros.
 
-When the output data type is a floating point data type such as {{MLOperandDataType/"float8e4m3"}}, the rescaled value is neither rounded to an integer nor clamped. Instead, `output = cast(input / scale + cast(zeroPoint, input.dataType), zeroPoint.dataType)`, where rounding to the nearest representable value and saturation of out-of-range values follow the behavior of {{MLGraphBuilder/cast()}}.
+When the output data type is a floating point data type such as {{MLOperandDataType/"float8e4m3"}}, the rescaled value is neither rounded to an integer nor clamped. Instead, `output = cast(input / scale + cast(zeroPoint, input.dataType), outputDataType)`, where rounding to the nearest representable value and saturation of out-of-range values follow the behavior of {{MLGraphBuilder/cast()}}.
 
-Note: Quantization to {{MLOperandDataType/"float8e4m3"}} is typically symmetric, in which case *zeroPoint* is a tensor of zeros with the same shape as *scale*.
+Note: Quantization to {{MLOperandDataType/"float8e4m3"}} is typically symmetric, in which case {{MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)/outputDataType}} is {{MLOperandDataType/"float8e4m3"}} and {{MLQuantizeDequantizeLinearOptions/zeroPoint}} is omitted.
 
 <script type=idl>
 partial interface MLGraphBuilder {
   MLOperand quantizeLinear(MLOperand input,
                            MLOperand scale,
-                           MLOperand zeroPoint,
-                           optional MLOperatorOptions options = {});
+                           MLOperandDataType outputDataType,
+                           optional MLQuantizeDequantizeLinearOptions options = {});
 };
 
 partial dictionary MLOpSupportLimits {
@@ -4812,17 +4828,17 @@ partial dictionary MLOpSupportLimits {
 };
 </script>
 
-<div dfn-for="MLGraphBuilder/quantizeLinear(input, scale, zeroPoint, options)" dfn-type=argument>
+<div dfn-for="MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)" dfn-type=argument>
     **Arguments:**
         - <dfn>input</dfn>: an {{MLOperand}}. The input tensor.
         - <dfn>scale</dfn>: an {{MLOperand}}. The scale tensor to divide each input value by before adjusting by the zero point. It must be [=blockwise broadcastable=] with the input. Values must be positive and nonzero, or else behaviors are implementation dependent (e.g. correct results, incorrect results, or compilation failure).
-        - <dfn>zeroPoint</dfn>: an {{MLOperand}}. The zero point tensor to add to each rescaled input value. It has the same [=MLOperand/shape=] as the scale.
-        - <dfn>options</dfn>: an {{MLOperatorOptions}}. Specifies the optional parameters of the operation.
+        - <dfn>outputDataType</dfn>: an {{MLOperandDataType}}. The data type of the output tensor. If {{MLQuantizeDequantizeLinearOptions/zeroPoint}} is specified, its [=MLOperand/dataType=] must be equal to this data type.
+        - <dfn>options</dfn>: an optional {{MLQuantizeDequantizeLinearOptions}}. Specifies the optional parameters of the operation. {{MLQuantizeDequantizeLinearOptions/zeroPoint}} is defined in [[#api-mlgraphbuilder-dequantizelinear]].
 
     **Returns:** an {{MLOperand}}. The output tensor that contains the quantized values.
 </div>
 
-<table id=tensor-limits-quantizelinear class='data' link-for="MLGraphBuilder/quantizeLinear(input, scale, zeroPoint, options)">
+<table id=tensor-limits-quantizelinear class='data' link-for="MLGraphBuilder/quantizeLinear(input, scale, outputDataType, options)">
   <caption>Tensor limits for {{MLGraphBuilder/quantizeLinear()}}</caption>
   <thead>
     <tr>
@@ -4848,7 +4864,7 @@ partial dictionary MLOpSupportLimits {
     <td>0 to 5</td>
   </tr>
   <tr>
-    <td>{{zeroPoint}}</td>
+    <td>{{MLQuantizeDequantizeLinearOptions/zeroPoint}}</td>
     <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"float8e4m3"}}</td>
     <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
@@ -4856,7 +4872,7 @@ partial dictionary MLOpSupportLimits {
   </tr>
   <tr>
     <td>*output*</td>
-    <td>[=/same type as|same as=] {{zeroPoint}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"float8e4m3"}}</td>
     <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
     <td>0 to 5</td>
@@ -4872,24 +4888,29 @@ partial dictionary MLOpSupportLimits {
 
 <details open algorithm>
   <summary>
-    The <dfn method for=MLGraphBuilder>quantizeLinear(|input|, |scale|, |zeroPoint|, |options|)</dfn> method steps are:
+    The <dfn method for=MLGraphBuilder>quantizeLinear(|input|, |scale|, |outputDataType|, |options|)</dfn> method steps are:
   </summary>
     1. If [=this=].{{MLGraphBuilder/[[hasBuilt]]}} is true, then [=exception/throw=] an "{{InvalidStateError}}" {{DOMException}}.
-    1. If [=MLGraphBuilder/validating operand=] with [=this=] and any of |input|, |scale|, and |zeroPoint| returns false, then [=exception/throw=] a {{TypeError}}.
+    1. If [=MLGraphBuilder/validating operand=] with [=this=] and any of |input|, |scale|, and |options|.{{MLQuantizeDequantizeLinearOptions/zeroPoint}} (if it [=map/exists=]) returns false, then [=exception/throw=] a {{TypeError}}.
     1. If |input|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/dataType=] is not equal to |input|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
-    1. If |zeroPoint|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
-    1. If |scale|'s [=MLOperand/rank=] or |zeroPoint|'s [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
-    1. If |scale|'s [=MLOperand/shape=] is not [=list/equal=] to |zeroPoint|'s [=MLOperand/shape=], then [=exception/throw=] a {{TypeError}}.
+    1. If |scale|'s [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
     1. If [=blockwise broadcasting=] |scale|'s [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
-    1. If [=blockwise broadcasting=] |zeroPoint|'s [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
-    1. Let |outputDescriptor| be the result of [=creating an MLOperandDescriptor=] given |zeroPoint|'s [=MLOperand/dataType=] and |input|'s [=MLOperand/shape=].
+    1. If |outputDataType| is not one of the output's [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
+    1. If |options|.{{MLQuantizeDequantizeLinearOptions/zeroPoint}} [=map/exists=], then:
+        1. If its [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
+        1. If its [=MLOperand/dataType=] is not equal to |outputDataType|, then [=exception/throw=] a {{TypeError}}.
+        1. If its [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
+        1. If its [=MLOperand/shape=] is not [=list/equal=] to |scale|'s [=MLOperand/shape=], then [=exception/throw=] a {{TypeError}}.
+        1. If [=blockwise broadcasting=] its [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
+    1. Let |outputDescriptor| be the result of [=creating an MLOperandDescriptor=] given |outputDataType| and |input|'s [=MLOperand/shape=].
     1. *Make graph connections:*
         1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |outputDescriptor|.
-        1. Let |operator| be an [=operator=] for the "quantizeLinear" operation, given |input|, |scale|, |zeroPoint|, and |options|.
+        1. Let |operator| be an [=operator=] for the "quantizeLinear" operation, given |input|, |scale|, |outputDataType|, and |options|.
         1. Set |output|.{{MLOperand/[[operator]]}} to |operator|.
-        1. Set |operator|'s [=operator/input=] to |input|.
+        1. Set |operator|'s [=operator/inputs=] to |input| and |scale|.
+        1. If |options|.{{MLQuantizeDequantizeLinearOptions/zeroPoint}} [=map/exists=], then add it to |operator|'s [=operator/inputs=].
         1. Set |operator|'s [=operator/output=] to |output|.
     1. Return |output|.
 </details>
@@ -4900,24 +4921,32 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function quantizeLinear(builder, input, scale, zeroPoint, options) {
+    function quantizeLinear(builder, input, scale, outputDataType, options) {
       // For integer output types:
       //   output = clamp(roundEven(input / scale) + zeroPoint, min, max)
       // where [min, max] is the range of the output data type.
       // For floating point output types such as 'float8e4m3':
       //   output = cast(input / scale + cast(zeroPoint, input.dataType),
-      //                 zeroPoint.dataType)
+      //                 outputDataType)
+      // When options.zeroPoint is not specified, it is treated as zero.
       // Note blockwiseExpand is defined in dequantizeLinear.
 
-      const floatZeroPoint = builder.cast(zeroPoint, scale.dataType);
+      const zeroPoint = options.zeroPoint;
       const upsampledScale = blockwiseExpand(builder, scale, input.shape);
-      const upsampledZeroPoint =
-        blockwiseExpand(builder, floatZeroPoint, input.shape);
       const scaledInput = builder.div(input, upsampledScale);
 
-      if (zeroPoint.dataType == 'float8e4m3') {
-        return builder.cast(
-          builder.add(scaledInput, upsampledZeroPoint), zeroPoint.dataType);
+      const addZeroPoint = (value) => {
+        if (zeroPoint === undefined) {
+          return value;
+        }
+        const floatZeroPoint = builder.cast(zeroPoint, scale.dataType);
+        const upsampledZeroPoint =
+          blockwiseExpand(builder, floatZeroPoint, input.shape);
+        return builder.add(value, upsampledZeroPoint);
+      };
+
+      if (outputDataType == 'float8e4m3') {
+        return builder.cast(addZeroPoint(scaledInput), outputDataType);
       }
 
       const integerRanges = {
@@ -4926,13 +4955,12 @@ partial dictionary MLOpSupportLimits {
         'int32': [-2147483648, 2147483647],
         'uint32': [0, 4294967295]
       };
-      const [minValue, maxValue] = integerRanges[zeroPoint.dataType];
+      const [minValue, maxValue] = integerRanges[outputDataType];
       const quantizedInput = builder.roundEven(scaledInput);
-      const zeroPointAdjustedInput =
-        builder.add(quantizedInput, upsampledZeroPoint);
+      const zeroPointAdjustedInput = addZeroPoint(quantizedInput);
       const clampedInput = builder.clamp(
         zeroPointAdjustedInput, {'minValue': minValue, 'maxValue': maxValue});
-      return builder.cast(clampedInput, zeroPoint.dataType);
+      return builder.cast(clampedInput, outputDataType);
     }
     </pre>
   </details>
