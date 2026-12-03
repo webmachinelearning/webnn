@@ -10610,6 +10610,26 @@ partial dictionary MLOpSupportLimits {
     1. Return « |values|, |indices| ».
 </details>
 
+<div class="note">
+  <details open>
+    <summary>
+    The behavior of this operation can be [EMULATED]
+    </summary>
+    The {{MLGraphBuilder/topK()}} operator can emulate {{MLGraphBuilder/sort()}} by using setting {{MLTopKOptions/sorted}} and setting {{MLTopKOptions/k}} such that the output tensor's shape equals the input's shape.
+    <pre highlight="js">
+    function sort(builder, input, options = {}) {
+      const axis = options.axis ?? input.shape.length - 1;
+      return builder.topK(input, input.shape[axis], {
+        ...options,
+        axis,
+        ascending: options.ascending ?? true,
+        sorted: true
+      });
+    }
+    </pre>
+  </details>
+</div>
+
 ### split ### {#api-mlgraphbuilder-split}
 Split the input tensor into a number of sub tensors along the given axis.
 <script type=idl>
@@ -10994,6 +11014,31 @@ partial dictionary MLOpSupportLimits {
         1. Set |operator|'s [=operator/outputs=] to « |values|, |indices| ».
     1. Return « |values|, |indices| ».
 </details>
+
+<div class="note">
+  <details open>
+    <summary>
+    The behavior of this operation can be [EMULATED]
+    </summary>
+    Note this decomposition returns sorted results even when {{MLTopKOptions/sorted}} is false, which is permitted because the output order is implementation-defined in that case.
+    <pre highlight="js">
+    function topK(builder, input, k, options = {}) {
+      const axis = options.axis ?? input.shape.length - 1;
+      const outputs = builder.sort(input, {
+        ...options,
+        axis,
+        ascending: options.ascending ?? false
+      });
+      // Crop the sorted outputs to only the top k values and indices.
+      const starts = Array(input.shape.length).fill(0);
+      const sizes = [...input.shape];
+      sizes[axis] = k;
+      return outputs.map(
+        output => builder.slice(output, starts, sizes, {label: options.label}));
+    }
+    </pre>
+  </details>
+</div>
 
 ### transpose ### {#api-mlgraphbuilder-transpose}
 Permute the dimensions of the input tensor according to {{MLTransposeOptions/permutation}}.
