@@ -19,24 +19,20 @@ Markup Shorthands: dfn yes
 Markup Shorthands: idl yes
 Markup Shorthands: css no
 Logo: https://webmachinelearning.github.io/webmachinelearning-logo.png
-Deadline: 2023-10-01
+Deadline: 2026-03-22
 Assume Explicit For: yes
 Complain About: accidental-2119 yes
 Status Text: <p>
-  Since the <a href="https://www.w3.org/TR/2023/CR-webnn-20230330/">initial Candidate Recommendation Snapshot</a> the Working Group has gathered further <a href="https://webmachinelearning.github.io/webnn-status/">implementation experience</a> and added new operations and data types needed for well-known <a href="https://github.com/webmachinelearning/webnn/issues/375">transformers to support generative AI use cases</a>. In addition, informed by this implementation experience, the group removed <code>MLCommandEncoder</code>, support for synchronous execution, and higher-level operations that can be expressed in terms of lower-level primitives in a performant manner. The group has also updated the specification to use modern authoring conventions to improve interoperability and precision of normative definitions.
-  The group is developing a new feature, a <a href="https://github.com/webmachinelearning/webnn/issues/482">backend-agnostic storage type</a>, to improve performance and interoperability between the WebNN, WebGPU APIs and purpose-built hardware for ML and expects to republish this document as a Candidate Recommendation Snapshot when ready for implementation.
-  This document is maintained and
-  updated at any time. Some parts of this document are work in progress and
-  further improvements are expected to be reflected in revised Candidate
-  Recommendation Drafts and Snapshots.
+  Between Candidate Recommendation Snapshot <a href="https://www.w3.org/TR/2024/CR-webnn-20240411/">11 April 2024</a> and <a href="https://www.w3.org/TR/2026/CR-webnn-20260122/">22 January 2026</a>, the WebNN specification has undergone substantial evolution with over 100 significant changes. The most notable additions include a third wave of operators for enhanced transformers support, the MLTensor API for buffer sharing, and a new abstract device selection mechanism. The API surface has been modernized and interoperability improvements have been made informed by wider implementation experience and developer feedback. This specification version strengthens security and privacy considerations including fingerprinting mitigations, and adds new accessibility considerations. These changes reflect the specification's maturation toward product readiness with improved developer ergonomics, wider backend compatibility, and standards compliance. For more details, see [[#changes]].
   </p>
+  <p>This document is maintained and updated at any time. Some parts of this document are work in progress and further improvements are expected to be reflected in revised Candidate Recommendation Drafts and Snapshots.</p>
   <p>Before requesting transition to <a href="https://www.w3.org/standards/types#PR">Proposed Recommendation</a>, the Working Group will seek to demonstrate that:</p>
   <ul>
   <li>the API is implementable on top of existing APIs of major platforms, such as Android, Windows and macOS/iOS;</li>
   <li>it has at least two independent, interoperable implementations of every feature defined in the specification, where interoperability can be verified by passing open test suites, and two or more implementations interoperating with each other;</li>
   <li>it has an open test suite of every feature defined in the specification.</li>
   </ul>
-Text Macro: EMULATED generically emulated from the usage of other operations as follows, although user agents typically have a more efficient implementation. In cases where the underlying platform does not directly support an operation, this decomposition can be used as a template to guide the implementation.
+Text Macro: EMULATED generically emulated from the usage of other operations as follows, although user agents typically have a more efficient implementation. This decomposition is an illustrative example rather than a reference implementation: it does not prescribe the algorithm or the precision of intermediate results. In cases where the underlying platform does not directly support an operation, this decomposition can be used as a template to guide the implementation.
 </pre>
 <pre class="anchors">
 urlPrefix: https://tc39.es/ecma262/; spec: ECMA-262
@@ -632,8 +628,6 @@ This API provides an abstraction across GPU, CPU, and dedicated ML accelerator h
 
 Once the graph is fully constructed and compiled, the input shapes into each of the operations in the graph are inferred and finalized. The bounds checking occurs when the compute method is invoked that executes the graph against the actual data. No actual data is bound to the compiled graph before this stage. It is the implementation's responsibility to make sure proper bounds checking occurs against the shapes of the data already inferred by that time.
 
-Issue: Document operations susceptible to out-of-bounds access as a guidance to implementers.
-
 Implementations must defend against control-flow attacks based on changes to data considered to be constant. For example, optimizations in the underlying platform may assume that a weight remains unchanged throughout a computation. If the API allowed the contents of buffers holding weights to change during a computation then those optimization assumptions would be invalidated, causing undefined behavior in the underlying platform. The API mitigates this category of attacks from script by always copying or transferring buffers, but implementations should consider additional defenses such as process isolation of data assumed to be constant.
 
 As a future-proofing measure, the API design allows certain operations that can be generically emulated to be deprecated for security, performance, or other reasons without breaking compatibility. This is made possible by high-level functions that are defined in terms of smaller primitive operations defined in this specifications. This enables a native implementation of a high-level function to be replaced with a polyfill implementation.
@@ -641,8 +635,6 @@ As a future-proofing measure, the API design allows certain operations that can 
 Issue: Investigate side channel attack feasibility considering the current state where CPU is shared between processes running renderers.
 
 In order to not allow an attacker to target a specific implementation that may contain a flaw, the [[#programming-model-device-selection]] mechanism is a hint only, and the concrete device selection is left to the implementation - a user agent could for instance choose never to run a model on a device with known vulnerabilities. As a further mitigation, no device enumeration mechanism is defined.
-
-Issue: Hinting partially mitigates the concern. Investigate additional mitigations.
 
 The API design minimizes the attack surface for the compiled computational graph. The {{MLGraphBuilder}} interface that hosts the various operations is a data definition API and as such doesn't execute anything, only constructs data. What follows, is that the potential for an attack is limited to when binding the data to the graph before executing it by invoking the {{MLContext}}.{{MLContext/dispatch()}} method. This enables implementers to focus on hardening the {{MLContext}}.{{MLContext/dispatch()}} method. For example, by making sure it honors the boundary of data and fails appropriately when the bounds are not respected.
 
@@ -856,6 +848,7 @@ Note: Some operators belong to multiple categories. For example, {{MLGraphBuilde
       {{MLGraphBuilder/log()}},
       {{MLGraphBuilder/neg()}},
       {{MLGraphBuilder/reciprocal()}},
+      {{MLGraphBuilder/roundEven()}},
       {{MLGraphBuilder/sin()}},
       {{MLGraphBuilder/sqrt()}},
       {{MLGraphBuilder/tan()}},
@@ -876,7 +869,9 @@ Note: Some operators belong to multiple categories. For example, {{MLGraphBuilde
       {{MLGraphBuilder/logicalNot()}},
       {{MLGraphBuilder/logicalAnd()}},
       {{MLGraphBuilder/logicalOr()}},
-      {{MLGraphBuilder/logicalXor()}}
+      {{MLGraphBuilder/logicalXor()}},
+      {{MLGraphBuilder/isNaN()}},
+      {{MLGraphBuilder/isInfinite()}}
       </td>
     </tr>
     <tr>
@@ -1097,6 +1092,8 @@ interface MLContext {
   undefined dispatch(MLGraph graph, MLNamedTensors inputs, MLNamedTensors outputs);
 
   Promise<MLTensor> createTensor(MLTensorDescriptor descriptor);
+  Promise<MLTensor> createExportableTensor(
+    MLTensorDescriptor descriptor, GPUDevice gpuDevice);
   Promise<MLTensor> createConstantTensor(
     MLOperandDescriptor descriptor, AllowSharedBufferSource inputData);
 
@@ -1104,6 +1101,8 @@ interface MLContext {
   Promise<undefined> readTensor(MLTensor tensor, AllowSharedBufferSource outputData);
 
   undefined writeTensor(MLTensor tensor, AllowSharedBufferSource inputData);
+
+  GPUBuffer exportToGPU(MLTensor tensor);
 
   MLOpSupportLimits opSupportLimits();
 
@@ -1209,6 +1208,7 @@ Note: `dispatch()` itself provides no signal that graph execution has completed.
     1. [=list/For each=] |tensor| of |allTensors|:
         1. If |tensor|.{{MLTensor/[[context]]}} is not [=this=], then [=exception/throw=] a {{TypeError}}.
         1. If |tensor|.{{MLTensor/[[isDestroyed]]}} is true, then [=exception/throw=] a {{TypeError}}.
+        1. If |tensor| [=MLTensor/is exported=], then [=exception/throw=] a {{TypeError}}.
     1. If [=validating tensors with descriptors=] given |inputs| and |graph|.{{MLGraph/[[inputDescriptors]]}} returns false, then [=exception/throw=] a {{TypeError}}.
     1. If [=validating tensors with descriptors=] given |outputs| and |graph|.{{MLGraph/[[outputDescriptors]]}} returns false, then [=exception/throw=] a {{TypeError}}.
     1. Enqueue the following steps to |graph|.{{MLGraph/[[context]]}}.{{MLContext/[[timeline]]}}:
@@ -1304,6 +1304,41 @@ Creates an {{MLTensor}} associated with this {{MLContext}}.
     1. Return |promise|.
 </details>
 
+### {{MLContext/createExportableTensor()}}  ### {#api-mlcontext-createexportabletensor}
+
+Creates an {{MLTensor}} associated with this {{MLContext}} which may be exported to the given {{GPUDevice}} using {{MLContext/exportToGPU()}}.
+
+<div dfn-for="MLContext/createExportableTensor(descriptor, gpuDevice)" dfn-type=argument>
+    **Arguments:**
+      - <dfn>descriptor</dfn>: an {{MLTensorDescriptor}}.
+      - <dfn>gpuDevice</dfn>: a {{GPUDevice}}. The device to which the tensor may be exported.
+
+    **Returns:** {{Promise}}<{{MLTensor}}>.
+</div>
+
+<details open algorithm>
+  <summary>
+    The <dfn method for=MLContext>createExportableTensor(|descriptor|, |gpuDevice|)</dfn> method steps are:
+  </summary>
+    1. Let |global| be [=this=]'s [=relevant global object=].
+    1. Let |realm| be [=this=]'s [=relevant realm=].
+    1. If [=this=] [=MLContext/is lost=], then return [=a new promise=] in |realm| [=rejected=] with an "{{InvalidStateError}}" {{DOMException}}.
+    1. If |gpuDevice| is lost, then return [=a new promise=] in |realm| [=rejected=] with an "{{InvalidStateError}}" {{DOMException}}.
+    1. If [=this=] cannot support exporting an {{MLTensor}} to |gpuDevice|, then return [=a new promise=] in |realm| [=rejected=] with a "{{NotSupportedError}}" {{DOMException}}.
+
+        Note: Whether an {{MLContext}} supports exporting to a given {{GPUDevice}} is [=implementation-defined=], and may depend on the {{MLContext}}'s [=context type=] and the underlying platform.
+
+    1. Let |tensor| be the result of [=creating an exportable MLTensor=] given [=this=], |descriptor|, and |gpuDevice|.
+    1. Let |promise| be [=a new promise=] in |realm|.
+    1. Enqueue the following steps to [=this=].{{MLContext/[[timeline]]}}:
+        1. Run these steps, but [=/abort when=] [=this=] [=MLContext/is lost=]:
+            1. Create |tensor|.{{MLTensor/[[data]]}} given |descriptor| and initialize all bytes to zeros.
+            1. If that fails, then [=queue an ML task=] with |global| to [=reject=] |promise| with an "{{UnknownError}}" {{DOMException}}, and abort these steps.
+            1. Otherwise, [=queue an ML task=] with |global| to [=resolve=] |promise| with |tensor|.
+        1. [=/If aborted=], then [=queue an ML task=] with |global| to [=reject=] |promise| with an "{{InvalidStateError}}" {{DOMException}}.
+    1. Return |promise|.
+</details>
+
 ### {{MLContext/createConstantTensor()}}  ### {#api-mlcontext-createconstanttensor}
 
 Creates a constant {{MLTensor}} associated with this {{MLContext}}.
@@ -1360,6 +1395,7 @@ Reads back the {{MLTensor/[[data]]}} of an {{MLTensor}} from the {{MLContext}}.{
     1. If |tensor|.{{MLTensor/[[context]]}} is not [=this=], then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. If |tensor|.{{MLTensor/[[isDestroyed]]}} is true, then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. If |tensor|.{{MLTensor/[[descriptor]]}}.{{MLTensorDescriptor/readable}} is false, then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
+    1. If |tensor| [=MLTensor/is exported=], then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. Let |promise| be [=a new promise=] in |realm|.
     1. [=set/Append=] |promise| to |tensor|.{{MLTensor/[[pendingPromises]]}}.
     1. Enqueue the following steps to |tensor|.{{MLTensor/[[context]]}}.{{MLContext/[[timeline]]}}:
@@ -1397,6 +1433,7 @@ Bring-your-own-buffer variant of {{MLContext/readTensor(tensor)}}. Reads back th
     1. If |tensor|.{{MLTensor/[[context]]}} is not [=this=], then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. If |tensor|.{{MLTensor/[[isDestroyed]]}} is true, then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. If |tensor|.{{MLTensor/[[descriptor]]}}.{{MLTensorDescriptor/readable}} is false, then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
+    1. If |tensor| [=MLTensor/is exported=], then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. If [=validating buffer with descriptor=] given |outputData| and |tensor|.{{MLTensor/[[descriptor]]}} returns false, then return [=a new promise=] in |realm| [=rejected=] with a {{TypeError}}.
     1. Let |promise| be [=a new promise=] in |realm|.
     1. [=set/Append=] |promise| to |tensor|.{{MLTensor/[[pendingPromises]]}}.
@@ -1437,6 +1474,7 @@ Writes data to the {{MLTensor/[[data]]}} of an {{MLTensor}} on the {{MLContext}}
     1. If |tensor|.{{MLTensor/[[context]]}} is not [=this=], then [=exception/throw=] a {{TypeError}}.
     1. If |tensor|.{{MLTensor/[[isDestroyed]]}} is true, then [=exception/throw=] a {{TypeError}}.
     1. If |tensor|.{{MLTensor/[[descriptor]]}}.{{MLTensorDescriptor/writable}} is false, then [=exception/throw=] a {{TypeError}}.
+    1. If |tensor| [=MLTensor/is exported=], then [=exception/throw=] a {{TypeError}}.
     1. If [=validating buffer with descriptor=] given |inputData| and |tensor|.{{MLTensor/[[descriptor]]}} returns false, then [=exception/throw=] a {{TypeError}}.
     1. Let |bytes| be the result of [=getting a copy of the bytes held by the buffer source=] given |inputData|.
     1. [=Assert=]: |bytes|'s [=byte sequence/length=] is equal to |tensor|.{{MLTensor/[[descriptor]]}}'s [=MLOperandDescriptor/byte length=].
@@ -1449,6 +1487,96 @@ Writes data to the {{MLTensor/[[data]]}} of an {{MLTensor}} on the {{MLContext}}
 </details>
 
 Note: Similar to `dispatch()`, `writeTensor()` itself provides no signal that the write has completed. To inspect the contents of a tensor, callers can `await` the results of reading back the tensor.
+
+### {{MLContext/exportToGPU()}}  ### {#api-mlcontext-exporttogpu}
+
+Exports an [=MLTensor/is exported|exportable=] {{MLTensor}} to its associated {{GPUDevice}} as a {{GPUBuffer}}, and rents it to that {{GPUDevice}} until the returned {{GPUBuffer}} is destroyed.
+
+<div dfn-for="MLContext/exportToGPU(tensor)" dfn-type=argument>
+    **Arguments:**
+      - <dfn>tensor</dfn>: an {{MLTensor}}. The tensor to export.
+
+    **Returns:** a {{GPUBuffer}}.
+</div>
+
+While an {{MLTensor}} [=MLTensor/is exported=], the {{MLTensor/[[gpuDevice]]}} has exclusive access to the {{MLTensor}}'s contents, and any WebNN operation which depends on the {{MLTensor}} — including {{MLContext/dispatch()}}, {{MLContext/readTensor(tensor)}}, {{MLContext/readTensor(tensor, outputData)}}, and {{MLContext/writeTensor()}} — will throw a {{TypeError}}.
+
+The returned {{GPUBuffer}} is created with a {{GPUBuffer/usage}} of <code>GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST</code> and a {{GPUBuffer/size}} equal to the {{MLTensor}}'s {{MLTensor/[[descriptor]]}}'s [=MLOperandDescriptor/byte length=]. When the returned {{GPUBuffer}} is destroyed, the {{MLTensor}} is [=return an exported MLTensor|returned=] to the {{MLContext}} and may be used with WebNN operations again.
+
+Note: There is no guarantee that exporting an {{MLTensor}} is zero-copy. If the memory backing the {{MLTensor}} is not accessible to the {{MLTensor/[[gpuDevice]]}}, exporting may require copying the {{MLTensor}}'s contents into the returned {{GPUBuffer}}, and copying them back once the {{GPUBuffer}} is destroyed.
+
+<details open algorithm>
+  <summary>
+    The <dfn method for=MLContext>exportToGPU(|tensor|)</dfn> method steps are:
+  </summary>
+    1. If |tensor|.{{MLTensor/[[context]]}} is not [=this=], then [=exception/throw=] a {{TypeError}}.
+    1. If |tensor|.{{MLTensor/[[isDestroyed]]}} is true, then [=exception/throw=] a {{TypeError}}.
+    1. If |tensor|.{{MLTensor/[[exportableToGPU]]}} is false, then [=exception/throw=] a {{TypeError}}.
+    1. Let |realm| be [=this=]'s [=relevant realm=].
+    1. Let |gpuDevice| be |tensor|.{{MLTensor/[[gpuDevice]]}}.
+    1. If |gpuDevice| is lost, then [=exception/throw=] an "{{InvalidStateError}}" {{DOMException}}.
+    1. If |tensor| [=MLTensor/is exported=], then return |tensor|.{{MLTensor/[[exportedBuffer]]}}.
+    1. Let |usage| be <code>GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST</code>.
+    1. Let |buffer| be a new {{GPUBuffer}} in |realm| associated with |gpuDevice| whose {{GPUBuffer/size}} is |tensor|.{{MLTensor/[[descriptor]]}}'s [=MLOperandDescriptor/byte length=] and whose {{GPUBuffer/usage}} is |usage|.
+    1. Enqueue the following steps to |tensor|.{{MLTensor/[[context]]}}.{{MLContext/[[timeline]]}}:
+        1. Run these steps, but [=/abort when=] [=this=] [=MLContext/is lost=]:
+            1. Ensure the contents of |buffer| reflect |tensor|.{{MLTensor/[[data]]}}.
+
+                Note: If the export is zero-copy, then |buffer| and |tensor|.{{MLTensor/[[data]]}} are backed by the same memory and no copy is performed.
+
+    1. Set |tensor|.{{MLTensor/[[exportedBuffer]]}} to |buffer|.
+    1. Return |buffer|.
+</details>
+
+The user agent MUST ensure that no operation enqueued to |gpuDevice|'s {{GPUQueue}} which reads from or writes to |buffer| executes before the steps enqueued above to ensure the contents of |buffer| reflect |tensor|.{{MLTensor/[[data]]}} have completed.
+
+Note: This ordering guarantee is internal to the user agent; it does not require any observable synchronization on the part of the application. An application may safely record and submit {{GPUQueue}} work using |buffer| immediately after {{MLContext/exportToGPU()}} returns.
+
+When the {{GPUBuffer}} returned by {{MLContext/exportToGPU()}} is destroyed, the user agent MUST [=return an exported MLTensor=] given the {{MLTensor}} it was exported from.
+
+Note: Destroying the {{MLTensor}} or its {{MLContext}} while it [=MLTensor/is exported=] does not invalidate the returned {{GPUBuffer}}; the {{GPUBuffer}} remains usable by the {{MLTensor/[[gpuDevice]]}} until it is destroyed.
+
+Note: If the {{MLTensor/[[gpuDevice]]}} becomes lost while the {{MLTensor}} [=MLTensor/is exported=], the returned {{GPUBuffer}} is not implicitly destroyed, and the {{MLTensor}} remains [=MLTensor/is exported|exported=] (and therefore unusable by WebNN operations) until the application calls {{GPUBuffer/destroy()}}, which remains valid to call even after |gpuDevice| is lost.
+
+#### Example #### {#api-mlcontext-exporttogpu-example}
+<div class="example">
+<details open>
+  <summary>
+    The following code shows a minimal WebNN to WebGPU flow using exportable tensors.
+  </summary>
+  <pre highlight="js">
+    // 1. Create WebGPU and WebNN contexts.
+    const gpuAdapter = await navigator.gpu.requestAdapter();
+    const gpuDevice = await gpuAdapter.requestDevice();
+    const context = await navigator.ml.createContext();
+
+    // 2. Build a simple graph: y = x + 1.
+    const builder = new MLGraphBuilder(context);
+    const descriptor = {dataType: 'float32', shape: [4]};
+    const x = builder.input('x', descriptor);
+    const one = builder.constant(descriptor, new Float32Array([1, 1, 1, 1]));
+    const y = builder.add(x, one);
+    const graph = await builder.build({y});
+
+    // 3. Create exportable tensors, run WebNN dispatch.
+    const inputTensor = await context.createExportableTensor(
+        {dataType: 'float32', shape: [4], writable: true}, gpuDevice);
+    const outputTensor = await context.createExportableTensor(
+        {dataType: 'float32', shape: [4], readable: true}, gpuDevice);
+    context.writeTensor(inputTensor, new Float32Array([1, 2, 3, 4]));
+    context.dispatch(graph, {x: inputTensor}, {y: outputTensor});
+
+    // 4. Export to WebGPU and use in GPU commands.
+    const gpuBuffer = context.exportToGPU(outputTensor);
+    // ... use gpuBuffer in WebGPU compute/render work ...
+
+    // 5. Return the tensor to WebNN, then read from WebNN again.
+    gpuBuffer.destroy();
+    const result = new Float32Array(await context.readTensor(outputTensor));
+    console.log(result);  // [2, 3, 4, 5]
+  </pre>
+</details>
+</div>
 
 ### {{MLContext/opSupportLimits()}}  ### {#api-mlcontext-opsupportlimits}
 The {{MLContext/opSupportLimits()}} exposes level of support that differs across implementations at operator level. Consumers of the WebNN API are encouraged to probe feature support level by using {{MLContext/opSupportLimits()}} to determine the optimal model architecture to be deployed for each target platform.
@@ -1666,7 +1794,9 @@ enum MLOperandDataType {
   "int64",
   "uint64",
   "int8",
-  "uint8"
+  "uint8",
+  "bfloat16",
+  "float8e4m3"
 };
 
 dictionary MLOperandDescriptor {
@@ -1683,6 +1813,38 @@ dictionary MLOperandDescriptor {
     :: The list of dimensions of the operand. It is empty for scalar operands.
 </dl>
 
+The {{MLOperandDataType}} enum specifies the data type of each element of an operand:
+<dl dfn-type=enum-value dfn-for=MLOperandDataType>
+    : <dfn>float32</dfn>
+    :: 32-bit floating point, in the binary32 interchange format of [[IEEE-754-2019]].
+    : <dfn>float16</dfn>
+    :: 16-bit floating point, in the binary16 interchange format of [[IEEE-754-2019]].
+    : <dfn>int32</dfn>
+    :: 32-bit signed integer, in two's complement representation.
+    : <dfn>uint32</dfn>
+    :: 32-bit unsigned integer.
+    : <dfn>int64</dfn>
+    :: 64-bit signed integer, in two's complement representation.
+    : <dfn>uint64</dfn>
+    :: 64-bit unsigned integer.
+    : <dfn>int8</dfn>
+    :: 8-bit signed integer, in two's complement representation.
+    : <dfn>uint8</dfn>
+    :: 8-bit unsigned integer.
+    : <dfn>bfloat16</dfn>
+    :: 16-bit "brain" floating point, with 1 sign bit, 8 exponent bits (exponent bias 127) and 7 trailing significand bits. It has the same exponent range as {{MLOperandDataType/"float32"}}, and infinities, NaNs, signed zeros and subnormal values are represented as in the binary interchange formats of [[IEEE-754-2019]]. The bit layout of a value in this format is identical to the 16 most significant bits of the binary32 encoding of the same value.
+    : <dfn>float8e4m3</dfn>
+    :: 8-bit floating point in the E4M3 format of the OCP 8-bit Floating Point Specification [[OCP-OFP8]], with 1 sign bit, 4 exponent bits (exponent bias 7) and 3 trailing significand bits. Unlike the other floating point data types, this format has no representation for infinities; the largest finite magnitude is 448, and NaN is encoded with all exponent and significand bits set to 1. Signed zeros and subnormal values are supported. Conversions to this format are saturating: values whose magnitude exceeds 448, including infinities, convert to the largest finite value with the same sign, see {{MLGraphBuilder/cast()}}.
+</dl>
+
+{{MLOperandDataType/"bfloat16"}} and {{MLOperandDataType/"float8e4m3"}} are not among the [=/required data types=] of any operation. Support can be queried per operation using {{MLContext/opSupportLimits()}}.
+
+Note: The {{MLOperandDataType/"float8e4m3"}} format corresponds to the `float8_e4m3fn` type of PyTorch and the `FLOAT8E4M3FN` type of ONNX. It is distinct from E4M3 encodings that reserve codes for infinities and from the "FNUZ" variants without negative zero; neither is represented by this enum.
+
+Note: Quantized computation in {{MLOperandDataType/"float8e4m3"}} is expressed with {{MLGraphBuilder/dequantizeLinear()}} and {{MLGraphBuilder/quantizeLinear()}} around operations whose operands are {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} or {{MLOperandDataType/"bfloat16"}}, so that {{MLOperandDataType/"float8e4m3"}} is the data type of the quantized inputs, weights and outputs of such a subgraph rather than an operand type of the arithmetic operations themselves. Implementations on platforms with native {{MLOperandDataType/"float8e4m3"}} arithmetic are encouraged to fuse the quantize and dequantize operations into the operation they surround and execute it in {{MLOperandDataType/"float8e4m3"}}, for example as a {{MLOperandDataType/"float8e4m3"}} {{MLGraphBuilder/matmul()}}; other implementations execute them explicitly. Separately, the [=/allowed data types=] of some operations are [=/any data type|any=]; this includes data movement operations such as {{MLGraphBuilder/reshape()}} and {{MLGraphBuilder/concat()}}, but also arithmetic operations such as {{MLGraphBuilder/add()}} and {{MLGraphBuilder/clamp()}}. Graph construction does not reject {{MLOperandDataType/"float8e4m3"}} operands of those operations, and whether an implementation supports them is reported by {{MLContext/opSupportLimits()}}.
+
+Note: Since there are no {{ArrayBufferView}} types for {{MLOperandDataType/"bfloat16"}} and {{MLOperandDataType/"float8e4m3"}}, their raw bits are passed via {{Uint16Array}} and {{Uint8Array}} respectively, see [[#appendices-mloperanddatatype-arraybufferview-compatibility]]. Implementations on platforms that lack native support for these data types might still be able to support them in specific positions, for example by converting a {{MLGraphBuilder/constant(descriptor, buffer)|constant()}} operand that feeds a {{MLGraphBuilder/cast()}} or {{MLGraphBuilder/dequantizeLinear()}} operation ahead of graph execution. This retains the reduced download size of the model weights, but not the reduced memory footprint or any compute benefit of the low-precision format.
+
 <div algorithm>
 An {{MLOperandDescriptor}} |A| is <dfn for=MLOperandDescriptor>equal</dfn> to an {{MLOperandDescriptor}} |B| if |A|.{{MLOperandDescriptor/dataType}} equals |B|.{{MLOperandDescriptor/dataType}} and |A|.{{MLOperandDescriptor/shape}} [=list/equals=] |B|.{{MLOperandDescriptor/shape}}.
 </div>
@@ -1694,6 +1856,7 @@ An {{MLOperandDescriptor}} |A| is <dfn for=MLOperandDescriptor>equal</dfn> to an
     1. Let |descriptor| be a new {{MLOperandDescriptor}}.
     1. Set |descriptor|.{{MLOperandDescriptor/dataType}} to |dataType|.
     1. Set |descriptor|.{{MLOperandDescriptor/shape}} to a [=list/clone=] of |shape|.
+    1. If [=MLOperandDescriptor/checking dimensions=] given |descriptor| returns false, then [=exception/throw=] a {{TypeError}}.
     1. Return |descriptor|.
 </details>
 
@@ -1708,8 +1871,22 @@ An {{MLOperandDescriptor}} |A| is <dfn for=MLOperandDescriptor>equal</dfn> to an
     1. Return |elementLength| * |elementSize|.
 </details>
 
+<details open algorithm>
+  <summary>
+    The <dfn for="MLOperandDescriptor">element count</dfn> of an {{MLOperandDescriptor}} |desc| is the value returned by the following steps:
+  </summary>
+    1. Let |elementCount| be 1.
+    1. [=list/For each=] |dimension| of |desc|.{{MLOperandDescriptor/shape}}:
+        1. Set |elementCount| to |elementCount| * |dimension|.
+    1. Return |elementCount|.
+</details>
+
 <p>
 A <dfn>valid dimension</dfn> is an integer greater than zero and in the range of {{long}}. Implementations may impose a smaller upper bound.
+</p>
+
+<p>
+A <dfn>valid tensor count</dfn> is an integer greater than zero and less or equal to 8192. Implementations may impose a smaller upper bound.
 </p>
 
 Issue(391): Should 0-size dimensions be supported?
@@ -1723,6 +1900,7 @@ Issue(391): Should 0-size dimensions be supported?
 
         Issue(456): The maximum number of operand dimensions is not defined, but native ML APIs usually have a maximum supported size.
 
+    1. If |descriptor|'s [=MLOperandDescriptor/element count=] is not a [=valid dimension=], then return false.
     1. If |descriptor|'s [=MLOperandDescriptor/byte length=] is not supported by the implementation, then return false.
     1. Return true.
 </details>
@@ -1786,13 +1964,15 @@ Since the {{MLOperand/[[builder]]}} object is bound by the {{MLGraphBuilder/cons
 
 If an operation supports only a subset of {{MLOperandDataType}}s, the <dfn>allowed data types</dfn> for each of the operation's input operands, including both positional arguments and options, are given as either an explicit list of {{MLOperandDataType}}s, or a constraint that the operand's [=MLOperand/dataType=] must be the <dfn lt="same type as">same as</dfn> the [=MLOperand/dataType=] of another input operand, or <dfn lt="any data type">any</dfn> to allow any {{MLOperandDataType}}.
 
-Implementations may support fewer data types for operands than specified. This can be queried for each operation using the {{MLContext/opSupportLimits()}} method on {{MLContext}} and inspecting the {{MLTensorLimits/dataTypes}} value of the corresponding member for the operation.
+Implementations MAY support fewer data types for operands than specified, but MUST support at least the specified <dfn>required data types</dfn>. Support can be queried for each operation using the {{MLContext/opSupportLimits()}} method on {{MLContext}} and inspecting the {{MLTensorLimits/dataTypes}} value of the corresponding member for the operation across ONNX Runtime, LiteRT, and CoreML backends in Chromium prototype now.
 
-Issue: Should we specify the subset of data types that must be supported for each operator?
+The set of [=/required data types=] has been determined based on implementation experience across a breadth of platforms to ensure that developers can produce interoperable content by designing models to only use these data types. The Web Platform Tests for this specification use this capability detection mechanism to validate correct behavior for all [=/allowed data types=] but can be passed with only support for the [=/required data types=].
 
 If an operation requires input operands with a particular [=MLOperand/rank=], the <dfn>allowed ranks</dfn> for each of the operation's input operands, including both positional arguments and options, are given as an explicit rank (e.g. 1), or <dfn lt="any rank">N</dfn> to allow any dimensionality, or the <dfn lt="same rank as">same as</dfn> another operand. More specific constraints are common, such as when an input operand's shape must be [=/unidirectionally broadcastable=] to or [=/bidirectionally broadcastable=] with another input operand; in these cases, the [=/allowed ranks=] are listed as a range, with specific validation given as steps in the operation.
 
-Implementations may impose a more restricted lower bound and/or upper bound on the [=MLOperand/rank=] of operands than specified. This can be queried for each operation using the {{MLContext/opSupportLimits()}} method on {{MLContext}} and inspecting the {{MLTensorLimits/rankRange}}.{{MLRankRange/min}} and {{MLTensorLimits/rankRange}}.{{MLRankRange/max}} values of the corresponding member for the operation.
+Implementations MAY impose a more restricted lower bound and/or upper bound on the [=MLOperand/rank=] of operands than specified, but MUST support at least the specified <dfn>required ranks</dfn>. Support can be queried for each operation using the {{MLContext/opSupportLimits()}} method on {{MLContext}} and inspecting the {{MLTensorLimits/rankRange}}.{{MLRankRange/min}} and {{MLTensorLimits/rankRange}}.{{MLRankRange/max}} values of the corresponding member for the operation across ONNX Runtime, LiteRT, and CoreML backends in Chromium prototype now.
+
+The set of [=/required ranks=] has been determined based on implementation experience across a breadth of platforms to ensure that developers can produce interoperable content by designing models to be composed of input operands with only these ranks.
 
 {{MLOperatorOptions}} has the following members:
 <dl dfn-type=dict-member dfn-for=MLOperatorOptions>
@@ -1912,6 +2092,18 @@ interface MLTensor {
     : <dfn>\[[isConstant]]</dfn> of type {{boolean}}
     ::
         Whether the {{MLTensor}} was created by [=create a constant MLTensor=].
+
+    : <dfn>\[[exportableToGPU]]</dfn> of type {{boolean}}
+    ::
+        Whether the {{MLTensor}} was created by [=create an exportable MLTensor=] and may be exported to a {{GPUDevice}} using {{MLContext/exportToGPU()}}.
+
+    : <dfn>\[[gpuDevice]]</dfn> of type {{GPUDevice}} or null
+    ::
+        The {{GPUDevice}} to which the {{MLTensor}} may be exported, or null if the {{MLTensor}} is not exportable. Only set when {{MLTensor/[[exportableToGPU]]}} is true.
+
+    : <dfn>\[[exportedBuffer]]</dfn> of type {{GPUBuffer}} or null
+    ::
+        The {{GPUBuffer}} currently rented to the {{MLTensor/[[gpuDevice]]}} as a result of {{MLContext/exportToGPU()}}, or null if the {{MLTensor}} is not currently exported.
   </dl>
 </div>
 
@@ -1929,6 +2121,8 @@ The <dfn attribute for=MLTensor>writable</dfn> [=getter steps=] are to return [=
 
 The <dfn attribute for=MLTensor>constant</dfn> [=getter steps=] are to return [=this=]'s {{MLTensor/[[isConstant]]}}.
 
+An {{MLTensor}} <dfn for=MLTensor lt="is exported|is not exported">is exported</dfn> if its {{MLTensor/[[exportedBuffer]]}} is not null.
+
 ### Creating an {{MLTensor}} ### {#api-mltensor-create}
 
 An {{MLTensor}} is created by its associated {{MLContext}}.
@@ -1943,8 +2137,39 @@ An {{MLTensor}} is created by its associated {{MLContext}}.
     1. Set |tensor|.{{MLTensor/[[descriptor]]}} to |descriptor|.
     1. Set |tensor|.{{MLTensor/[[isDestroyed]]}} to false.
     1. Set |tensor|.{{MLTensor/[[isConstant]]}} to false.
+    1. Set |tensor|.{{MLTensor/[[exportableToGPU]]}} to false.
+    1. Set |tensor|.{{MLTensor/[[gpuDevice]]}} to null.
+    1. Set |tensor|.{{MLTensor/[[exportedBuffer]]}} to null.
     1. Return |tensor|.
 </details>
+
+<details open algorithm>
+  <summary>
+    To <dfn>create an exportable MLTensor</dfn> given {{MLContext}} |context|, {{MLTensorDescriptor}} |descriptor|, and {{GPUDevice}} |gpuDevice|, run the following steps:
+  </summary>
+    1. Let |tensor| be the result of [=creating an MLTensor=] given |context| and |descriptor|.
+    1. Set |tensor|.{{MLTensor/[[exportableToGPU]]}} to true.
+    1. Set |tensor|.{{MLTensor/[[gpuDevice]]}} to |gpuDevice|.
+    1. Return |tensor|.
+</details>
+
+<details open algorithm>
+  <summary>
+    To <dfn>return an exported MLTensor</dfn> given {{MLTensor}} |tensor|, run the following steps:
+  </summary>
+    1. If |tensor| [=MLTensor/is not exported=], then abort these steps.
+    1. Let |buffer| be |tensor|.{{MLTensor/[[exportedBuffer]]}}.
+    1. Set |tensor|.{{MLTensor/[[exportedBuffer]]}} to null.
+    1. If |tensor|.{{MLTensor/[[isDestroyed]]}} is true, then abort these steps.
+    1. Enqueue the following steps to |tensor|.{{MLTensor/[[context]]}}.{{MLContext/[[timeline]]}}:
+        1. Run these steps, but [=/abort when=] |tensor|.{{MLTensor/[[context]]}} [=MLContext/is lost=]:
+            1. Ensure |tensor|.{{MLTensor/[[data]]}} reflects the contents of |buffer|.
+
+                Note: If the export was zero-copy, then |buffer| and |tensor|.{{MLTensor/[[data]]}} are backed by the same memory and no copy is performed.
+
+</details>
+
+The user agent MUST ensure that the enqueued steps above to ensure |tensor|.{{MLTensor/[[data]]}} reflects the contents of |buffer| do not execute before all operations previously enqueued to |gpuDevice|'s {{GPUQueue}} which read from or write to |buffer| have completed.
 
 ### {{MLTensor/destroy()}} ### {#api-mltensor-destroy}
 
@@ -1987,6 +2212,9 @@ A constant {{MLTensor}} is created by its associated {{MLContext}}.
     1. Set |tensor|.{{MLTensor/[[descriptor]]}} to |tensorDescriptor|.
     1. Set |tensor|.{{MLTensor/[[isDestroyed]]}} to false.
     1. Set |tensor|.{{MLTensor/[[isConstant]]}} to true.
+    1. Set |tensor|.{{MLTensor/[[exportableToGPU]]}} to false.
+    1. Set |tensor|.{{MLTensor/[[gpuDevice]]}} to null.
+    1. Set |tensor|.{{MLTensor/[[exportedBuffer]]}} to null.
     1. Return |tensor|.
 </details>
 
@@ -2268,18 +2496,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>{{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int64"}}</td>
+    <td>{{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -2396,38 +2630,52 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>3 to 5</td>
   </tr>
   <tr>
     <td>{{mean}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{variance}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{MLBatchNormalizationOptions/scale}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{MLBatchNormalizationOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>3 to 5</td>
   </tr>
 </table>
 
@@ -2534,18 +2782,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -2568,7 +2822,11 @@ Casting between {{MLOperandDataType}}s is specified for some cases and [=impleme
     </th>
     <th>
       {{MLOperandDataType/"float32"}},
-      {{MLOperandDataType/"float16"}}
+      {{MLOperandDataType/"float16"}},
+      {{MLOperandDataType/"bfloat16"}}
+    </th>
+    <th>
+      {{MLOperandDataType/"float8e4m3"}}
     </th>
     <th>
       {{MLOperandDataType/"int32"}},
@@ -2582,17 +2840,30 @@ Casting between {{MLOperandDataType}}s is specified for some cases and [=impleme
   <tr>
     <th>
       {{MLOperandDataType/"float32"}},
-      {{MLOperandDataType/"float16"}}
+      {{MLOperandDataType/"float16"}},
+      {{MLOperandDataType/"bfloat16"}},
+      {{MLOperandDataType/"float8e4m3"}}
     </th>
     <td>
       If in range, nearest representable value.
 
       If out of range, +/-Infinity.
+
+      If NaN, NaN.
+    </td>
+    <td>
+      If in range, nearest representable value.
+
+      If out of range or infinite, the largest finite value with the same sign.
+
+      If NaN, NaN.
     </td>
     <td>
       If in range, truncated.
 
       If out of range, [=implementation-defined=].
+
+      If NaN, [=implementation-defined=].
     </td>
   </tr>
   <tr>
@@ -2610,6 +2881,11 @@ Casting between {{MLOperandDataType}}s is specified for some cases and [=impleme
       If out of range, +/-Infinity.
     </td>
     <td>
+      If in range, nearest representable value.
+
+      If out of range, the largest finite value with the same sign.
+    </td>
+    <td>
       If in range, same value.
 
       If out of range, lowest N bits reinterpreted as target type, assuming two's complement for signed types.
@@ -2617,7 +2893,7 @@ Casting between {{MLOperandDataType}}s is specified for some cases and [=impleme
   </tr>
 </table>
 
-NOTE: For example, casting -1 from {{MLOperandDataType/"int8"}} to {{MLOperandDataType/"uint8"}} is specified to yield 255. But casting -1 from {{MLOperandDataType/"float32"}} to {{MLOperandDataType/"uint8"}} is [=implementation-defined=].
+NOTE: For example, casting -1 from {{MLOperandDataType/"int8"}} to {{MLOperandDataType/"uint8"}} is specified to yield 255. But casting -1 from {{MLOperandDataType/"float32"}} to {{MLOperandDataType/"uint8"}} is [=implementation-defined=]. Since {{MLOperandDataType/"float8e4m3"}} has no representation for infinities, casting 1000 or +Infinity from {{MLOperandDataType/"float32"}} to {{MLOperandDataType/"float8e4m3"}} saturates to 448, the largest finite {{MLOperandDataType/"float8e4m3"}} value. This corresponds to the saturating conversion mode of [[OCP-OFP8]]; the non-saturating mode, which yields NaN, is not used.
 
 <details open algorithm>
   <summary>
@@ -2675,18 +2951,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -2781,18 +3063,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{inputs}}'s [=list/items=]</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{inputs}}'s [=list/items=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{inputs}}'s [=list/items=]</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -2816,11 +3104,10 @@ partial dictionary MLOpSupportLimits {
   </summary>
     1. If [=this=] [=MLGraphBuilder/can not build=], then [=exception/throw=] an "{{InvalidStateError}}" {{DOMException}}.
     1. If [=MLGraphBuilder/validating operand=] with [=this=] and any [=list/item=] in |inputs| returns false, then [=exception/throw=] a {{TypeError}}.
-    1. If |inputs| [=list/is empty=], then [=exception/throw=] a {{TypeError}}.
+    1. If |inputs| [=list/size=] is not a [=valid tensor count=], then [=exception/throw=] a {{TypeError}}.
     1. Let |first| be |inputs|[0].
     1. If |axis| is greater than or equal to |first|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
-    1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |first|'s [=MLOperand/dataType=] and |first|'s [=MLOperand/shape=].
-    1. Set |desc|.{{MLOperandDescriptor/shape}}[|axis|] to |first|'s [=MLOperand/shape=][|axis|].
+    1. Let |outputShape| be a [=list/clone=] of |first|'s [=MLOperand/shape=].
     1. [=list/For each=] |index| in [=the range=] 1 to |inputs|'s [=list/size=], exclusive:
         1. Let |input| be |inputs|[|index|].
         1. If |input|'s [=MLOperand/dataType=] is not equal to |first|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
@@ -2831,9 +3118,10 @@ partial dictionary MLOpSupportLimits {
             </div>
             1. If |dim| is not equal to |axis| and if |input|'s [=MLOperand/shape=][|dim|] is not equal to |first|'s [=MLOperand/shape=][|dim|], then [=exception/throw=] a {{TypeError}}.
             1. If |dim| is equal to |axis|, then:
-                1. Let |size| be the sum of |desc|.{{MLOperandDescriptor/shape}}[|axis|] and |input|'s [=MLOperand/shape=][|dim|].
+                1. Let |size| be the sum of |outputShape|[|axis|] and |input|'s [=MLOperand/shape=][|dim|].
                 1. If |size| is not a [=valid dimension=], then [=exception/throw=] a {{TypeError}}.
-                1. Set |desc|.{{MLOperandDescriptor/shape}}[|axis|] to |size|.
+                1. Set |outputShape|[|axis|] to |size|.
+    1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |first|'s [=MLOperand/dataType=] and |outputShape|.
     1. *Make graph connections:*
         1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |desc|.
         1. Let |operator| be an [=operator=] for the "concat" operation, given |inputs|, |axis|, and |options|.
@@ -2946,27 +3234,37 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>{{filter}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>{{MLConv2dOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -3054,6 +3352,7 @@ partial dictionary MLOpSupportLimits {
             </dl>
         1. If |inputChannels| % |options|.{{MLConv2dOptions/groups}} is not 0, then [=exception/throw=] a {{TypeError}}.
         1. Otherwise, if |inputChannels| / |options|.{{MLConv2dOptions/groups}} is not equal to |filterInputChannels|, then [=exception/throw=] a {{TypeError}}.
+        1. If |outputChannels| % |options|.{{MLConv2dOptions/groups}} is not 0, then [=exception/throw=] a {{TypeError}}.
         1. If |options|.{{MLConv2dOptions/bias}} [=map/exists=], then:
             1. If its [=MLOperand/shape=] is not [=list/equal=] to « |outputChannels| », then [=exception/throw=] a {{TypeError}}.
             1. If its [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-conv2d)), then [=exception/throw=] a {{TypeError}}.
@@ -3191,27 +3490,37 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>{{filter}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>{{MLConv2dOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -3335,18 +3644,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -3436,35 +3751,43 @@ partial dictionary MLOpSupportLimits {
         - *add*: Add the values of the two input tensors, element-wise.
         - *sub*: Subtract the values of the second input tensor from the values of the first input tensor, element-wise.
         - *mul*: Multiply the values of the two input tensors, element-wise.
-        - *div*: Divide the values of the first input tensor with the values of the second tensor, element-wise.
+        - *div*: Divide the values of the first input tensor with the values of the second tensor, element-wise. Integer types are truncated toward zero.
         - *max*: Select the greater values of the two input tensors, element-wise.
         - *min*: Select the lesser values of the two input tensors, element-wise.
         - *pow*: Compute the values of the values of the first input tensor to the power of the values of the second input tensor, element-wise.
 </div>
 
 <table id=tensor-limits-elementwise-binary class='data' link-for="MLGraphBuilder/add(a, b, options), MLGraphBuilder/sub(a, b, options), MLGraphBuilder/mul(a, b, options), MLGraphBuilder/div(a, b, options), MLGraphBuilder/max(a, b, options), MLGraphBuilder/min(a, b, options), MLGraphBuilder/pow(a, b, options)">
-  <caption>Tensor limits for element-wise binary options</caption>
+  <caption>Tensor limits for element-wise binary operations</caption>
   <thead>
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{a}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{b}}</td>
     <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -3629,32 +3952,129 @@ partial dictionary MLOpSupportLimits {
     **Returns:** an {{MLOperand}}. The output tensor that contains the result of element-wise comparison of the two input tensors.
 </div>
 
-<table id=tensor-limits-elementwise-logical class='data' link-for="MLGraphBuilder/equal(a, b, options), MLGraphBuilder/notEqual(a, b, options), MLGraphBuilder/greater(a, b, options), MLGraphBuilder/greaterOrEqual(a, b, options), MLGraphBuilder/lesser(a, b, options), MLGraphBuilder/lesserOrEqual(a, b, options), MLGraphBuilder/logicalNot(a, options), MLGraphBuilder/logicalAnd(a, b, options), MLGraphBuilder/logicalOr(a, b, options), MLGraphBuilder/logicalXor(a, b, options), MLGraphBuilder/isNaN(a, options), MLGraphBuilder/isInfinite(a, options)">
-  <caption>Tensor limits for element-wise logical options</caption>
+<table id=tensor-limits-elementwise-logical-equal-notequal-greater-greaterorequal-lesser-lesserorequal class='data' link-for="MLGraphBuilder/equal(a, b, options), MLGraphBuilder/notEqual(a, b, options), MLGraphBuilder/greater(a, b, options), MLGraphBuilder/greaterOrEqual(a, b, options), MLGraphBuilder/lesser(a, b, options), MLGraphBuilder/lesserOrEqual(a, b, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/equal()}}/{{MLGraphBuilder/notEqual()}}/{{MLGraphBuilder/greater()}}/{{MLGraphBuilder/greaterOrEqual()}}/{{MLGraphBuilder/lesser()}}/{{MLGraphBuilder/lesserOrEqual()}}</caption>
   <thead>
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{a}}</td>
-    <td>specified as part of operation steps</td>
+    <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{b}}</td>
     <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
+<table id=tensor-limits-elementwise-logical-logicalnot class='data' link-for="MLGraphBuilder/logicalNot(a, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/logicalNot()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{a}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-elementwise-logical-logicaland-logicalor-logicalxor class='data' link-for="MLGraphBuilder/logicalAnd(a, b, options), MLGraphBuilder/logicalOr(a, b, options), MLGraphBuilder/logicalXor(a, b, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/logicalAnd()}}/{{MLGraphBuilder/logicalOr()}}/{{MLGraphBuilder/logicalXor()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{a}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>{{b}}</td>
+    <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-elementwise-logical-isnan-isinfinite class='data' link-for="MLGraphBuilder/isNaN(a, options), MLGraphBuilder/isInfinite(a, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/isNaN()}}/{{MLGraphBuilder/isInfinite()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"float8e4m3"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+Note: {{MLOperandDataType/"float8e4m3"}} has no representation for infinities, so {{MLGraphBuilder/isInfinite()}} yields zeros for every element of an operand of that data type. {{MLGraphBuilder/isNaN()}} detects the NaN encoding of {{MLOperandDataType/"float8e4m3"}} as it does for the other floating point data types.
 
 {{MLLogicalNotSupportLimits}} has the following members:
 <dl dfn-type=dict-member dfn-for=MLLogicalNotSupportLimits>
@@ -3722,7 +4142,7 @@ Although operations {{MLGraphBuilder/greaterOrEqual()}} and {{MLGraphBuilder/les
     1. If |op| is one of "logicalNot", "logicalAnd", "logicalOr", "logicalXor", then:
         1. If |a|'s [=MLOperand/dataType=] is not {{MLOperandDataType/"uint8"}}, then [=exception/throw=] a {{TypeError}}.
     1. If |op| is one of "isNaN", "isInfinite", then:
-        1. If |a|'s [=MLOperand/dataType=] is not one of « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », then [=exception/throw=] a {{TypeError}}.
+        1. If |a|'s [=MLOperand/dataType=] is not one of « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"float8e4m3"}} », then [=exception/throw=] a {{TypeError}}.
     1. If |b| is passed, then:
         1. If [=MLGraphBuilder/validating operand=] with [=this=] and |b| returns false, then [=exception/throw=] a {{TypeError}}.
         1. If |a|'s [=MLOperand/dataType=] is not equal to |b|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
@@ -3878,27 +4298,113 @@ partial dictionary MLOpSupportLimits {
     tensor is the same as the shape of input tensor.
 </div>
 
-<table id=tensor-limits-elementwise-unary class='data' link-for="MLGraphBuilder/abs(input, options), MLGraphBuilder/ceil(input, options), MLGraphBuilder/cos(input, options), MLGraphBuilder/erf(input, options), MLGraphBuilder/exp(input, options), MLGraphBuilder/floor(input, options), MLGraphBuilder/identity(input, options), MLGraphBuilder/log(input, options), MLGraphBuilder/neg(input, options), MLGraphBuilder/reciprocal(input, options), MLGraphBuilder/roundEven(input, options), MLGraphBuilder/sin(input, options), MLGraphBuilder/sign(input, options), MLGraphBuilder/sqrt(input, options), MLGraphBuilder/tan(input, options)">
-  <caption>Tensor limits for element-wise unary options</caption>
+<table id=tensor-limits-elementwise-unary-abs-neg class='data' link-for="MLGraphBuilder/abs(input, options), MLGraphBuilder/neg(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/abs()}}/{{MLGraphBuilder/neg()}}</caption>
   <thead>
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>specified as part of operation steps</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
+<table id=tensor-limits-elementwise-unary-ceil-cos-erf-exp-floor-log-reciprocal-roundeven-sin-sqrt-tan class='data' link-for="MLGraphBuilder/ceil(input, options), MLGraphBuilder/cos(input, options), MLGraphBuilder/erf(input, options), MLGraphBuilder/exp(input, options), MLGraphBuilder/floor(input, options), MLGraphBuilder/log(input, options), MLGraphBuilder/reciprocal(input, options), MLGraphBuilder/roundEven(input, options), MLGraphBuilder/sin(input, options), MLGraphBuilder/sqrt(input, options), MLGraphBuilder/tan(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/ceil()}}/{{MLGraphBuilder/cos()}}/{{MLGraphBuilder/erf()}}/{{MLGraphBuilder/exp()}}/{{MLGraphBuilder/floor()}}/{{MLGraphBuilder/log()}}/{{MLGraphBuilder/reciprocal()}}/{{MLGraphBuilder/roundEven()}}/{{MLGraphBuilder/sin()}}/{{MLGraphBuilder/sqrt()}}/{{MLGraphBuilder/tan()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-elementwise-unary-identity class='data' link-for="MLGraphBuilder/identity(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/identity()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-elementwise-unary-sign class='data' link-for="MLGraphBuilder/sign(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/sign()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
 
 {{MLOpSupportLimits}} has the following members for element-wise unary operations:
 <dl dfn-type=dict-member dfn-for=MLOpSupportLimits>
@@ -3976,42 +4482,42 @@ partial dictionary MLOpSupportLimits {
   </summary>
     <div algorithm>
     The <dfn method for=MLGraphBuilder>abs(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "abs", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "abs", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>ceil(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "ceil", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "ceil", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>cos(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "cos", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "cos", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>erf(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "erf", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "erf", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>exp(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "exp", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "exp", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>floor(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "floor", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "floor", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
@@ -4025,56 +4531,56 @@ partial dictionary MLOpSupportLimits {
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>log(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "log", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "log", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>neg(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "neg", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "neg", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reciprocal(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "reciprocal", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "reciprocal", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>roundEven(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "roundEven", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "roundEven", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>sin(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "sin", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "sin", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>sign(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "sign", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "sign", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>sqrt(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "sqrt", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "sqrt", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>tan(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "tan", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} », and |options|.
+        1. Let |output| be the result of [=MLGraphBuilder/element-wise-unary-op|creating an element-wise unary operation=] given "tan", |input|, « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} », and |options|.
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
@@ -4102,7 +4608,7 @@ partial dictionary MLOpSupportLimits {
 
 
 ### dequantizeLinear ### {#api-mlgraphbuilder-dequantizelinear}
-Dequantizes an integer tensor to floating point tensor using the scale and zero-point bias, where `output = (input - zeroPoint) * scale`. The {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/scale}} and {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/zeroPoint}} tensors can be smaller than the {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/input}} tensor as they are [=blockwise broadcastable=].
+Dequantizes a quantized integer or low-precision floating point tensor to a floating point tensor using the scale and zero-point bias, where `output = (input - zeroPoint) * scale`. The {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/scale}} and {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/zeroPoint}} tensors can be smaller than the {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/input}} tensor as they are [=blockwise broadcastable=]. The {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/input}} and {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/zeroPoint}} values are converted to the [=MLOperand/dataType=] of {{MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)/scale}} before the subtraction, and the arithmetic is performed in that data type.
 
 <script type=idl>
 partial interface MLGraphBuilder {
@@ -4127,7 +4633,7 @@ partial dictionary MLOpSupportLimits {
 <div dfn-for="MLGraphBuilder/dequantizeLinear(input, scale, zeroPoint, options)" dfn-type=argument>
     **Arguments:**
         - <dfn>input</dfn>: an {{MLOperand}}. The input tensor.
-        - <dfn>scale</dfn>: an {{MLOperand}}. The scale tensor to multiply each input value by after adjusting by the zero point. It must be [=blockwise broadcastable=] with the input.
+        - <dfn>scale</dfn>: an {{MLOperand}}. The scale tensor to multiply each input value by after adjusting by the zero point. It must be [=blockwise broadcastable=] with the input. Values must be positive and nonzero, or else the behavior is [=implementation-defined=] (e.g. correct results, incorrect results, or compilation failure).
         - <dfn>zeroPoint</dfn>: an {{MLOperand}}. The zero point tensor to subtract from each input value. It has the same [=MLOperand/shape=] as the scale.
         - <dfn>options</dfn>: an {{MLOperatorOptions}}. Specifies the optional parameters of the operation.
 
@@ -4140,28 +4646,38 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"float8e4m3"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{scale}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{zeroPoint}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{scale}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -4192,6 +4708,7 @@ partial dictionary MLOpSupportLimits {
     1. If |input|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |zeroPoint|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-dequantizelinear)), then [=exception/throw=] a {{TypeError}}.
+    1. If |zeroPoint|'s [=MLOperand/dataType=] is not equal to |input|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/rank=] or |zeroPoint|'s [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/shape=] is not [=list/equal=] to |zeroPoint|'s [=MLOperand/shape=], then [=exception/throw=] a {{TypeError}}.
     1. If [=blockwise broadcasting=] |scale|'s [=MLOperand/shape=] and |input|'s [=MLOperand/shape=] returns false, then [=exception/throw=] a {{TypeError}}.
@@ -4283,7 +4800,11 @@ partial dictionary MLOpSupportLimits {
 
 
 ### quantizeLinear ### {#api-mlgraphbuilder-quantizelinear}
-Quantizes a floating point tensor to integer tensor using the scale and zero-point bias (e.g. `output = clamp(roundEven(input / scale) + zeroPoint, 0, 255)` for "uint8").  The *scale* and *zeroPoint* tensors can be smaller than the *input* tensor as they are [=blockwise broadcast=].
+Quantizes a floating point tensor to an integer or low-precision floating point tensor using the scale and zero-point bias (e.g. `output = clamp(roundEven(input / scale) + zeroPoint, 0, 255)` for "uint8", where the clamp bounds are the range of the output data type).  The *scale* and *zeroPoint* tensors can be smaller than the *input* tensor as they are [=blockwise broadcast=]. The *zeroPoint* values are converted to the [=MLOperand/dataType=] of *input* and the arithmetic is performed in that data type, then the result is converted to the [=MLOperand/dataType=] of *zeroPoint*.
+
+When the output data type is a floating point data type such as {{MLOperandDataType/"float8e4m3"}}, the rescaled value is neither rounded to an integer nor clamped. Instead, `output = cast(input / scale + cast(zeroPoint, input.dataType), zeroPoint.dataType)`, where rounding to the nearest representable value and saturation of out-of-range values follow the behavior of {{MLGraphBuilder/cast()}}.
+
+Note: Quantization to {{MLOperandDataType/"float8e4m3"}} is typically symmetric, in which case *zeroPoint* is a tensor of zeros with the same shape as *scale*.
 
 <script type=idl>
 partial interface MLGraphBuilder {
@@ -4301,7 +4822,7 @@ partial dictionary MLOpSupportLimits {
 <div dfn-for="MLGraphBuilder/quantizeLinear(input, scale, zeroPoint, options)" dfn-type=argument>
     **Arguments:**
         - <dfn>input</dfn>: an {{MLOperand}}. The input tensor.
-        - <dfn>scale</dfn>: an {{MLOperand}}. The scale tensor to divide each input value by before adjusting by the zero point. It must be [=blockwise broadcastable=] with the input.
+        - <dfn>scale</dfn>: an {{MLOperand}}. The scale tensor to divide each input value by before adjusting by the zero point. It must be [=blockwise broadcastable=] with the input. Values must be positive and nonzero, or else behaviors are implementation dependent (e.g. correct results, incorrect results, or compilation failure).
         - <dfn>zeroPoint</dfn>: an {{MLOperand}}. The zero point tensor to add to each rescaled input value. It has the same [=MLOperand/shape=] as the scale.
         - <dfn>options</dfn>: an {{MLOperatorOptions}}. Specifies the optional parameters of the operation.
 
@@ -4314,28 +4835,38 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{scale}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{zeroPoint}}</td>
-    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"float8e4m3"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{zeroPoint}}</td>
+    <td>{{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -4354,6 +4885,7 @@ partial dictionary MLOpSupportLimits {
     1. If [=MLGraphBuilder/validating operand=] with [=this=] and any of |input|, |scale|, and |zeroPoint| returns false, then [=exception/throw=] a {{TypeError}}.
     1. If |input|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
+    1. If |scale|'s [=MLOperand/dataType=] is not equal to |input|'s [=MLOperand/dataType=], then [=exception/throw=] a {{TypeError}}.
     1. If |zeroPoint|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-quantizelinear)), then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/rank=] or |zeroPoint|'s [=MLOperand/rank=] is not equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
     1. If |scale|'s [=MLOperand/shape=] is not [=list/equal=] to |zeroPoint|'s [=MLOperand/shape=], then [=exception/throw=] a {{TypeError}}.
@@ -4376,18 +4908,37 @@ partial dictionary MLOpSupportLimits {
     </summary>
     <pre highlight="js">
     function quantizeLinear(builder, input, scale, zeroPoint, options) {
-      // output = clamp(roundEven(input / scale) + zeroPoint, 0, 255)
+      // For integer output types:
+      //   output = clamp(roundEven(input / scale) + zeroPoint, min, max)
+      // where [min, max] is the range of the output data type.
+      // For floating point output types such as 'float8e4m3':
+      //   output = cast(input / scale + cast(zeroPoint, input.dataType),
+      //                 zeroPoint.dataType)
       // Note blockwiseExpand is defined in dequantizeLinear.
 
       const floatZeroPoint = builder.cast(zeroPoint, scale.dataType);
       const upsampledScale = blockwiseExpand(builder, scale, input.shape);
       const upsampledZeroPoint =
         blockwiseExpand(builder, floatZeroPoint, input.shape);
-      const quantizedInput = builder.roundEven(builder.div(input, upsampledScale));
+      const scaledInput = builder.div(input, upsampledScale);
+
+      if (zeroPoint.dataType == 'float8e4m3') {
+        return builder.cast(
+          builder.add(scaledInput, upsampledZeroPoint), zeroPoint.dataType);
+      }
+
+      const integerRanges = {
+        'int8': [-128, 127],
+        'uint8': [0, 255],
+        'int32': [-2147483648, 2147483647],
+        'uint32': [0, 4294967295]
+      };
+      const [minValue, maxValue] = integerRanges[zeroPoint.dataType];
+      const quantizedInput = builder.roundEven(scaledInput);
       const zeroPointAdjustedInput =
         builder.add(quantizedInput, upsampledZeroPoint);
-      const clampedInput =
-        builder.clamp(zeroPointAdjustedInput, {'minValue': 0, 'maxValue': 255});
+      const clampedInput = builder.clamp(
+        zeroPointAdjustedInput, {'minValue': minValue, 'maxValue': maxValue});
       return builder.cast(clampedInput, zeroPoint.dataType);
     }
     </pre>
@@ -4433,18 +4984,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -4518,18 +5075,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -4608,23 +5171,31 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{indices}}</td>
     <td>{{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}</td>
+    <td>{{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -4772,23 +5343,31 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{indices}}</td>
     <td>{{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}</td>
+    <td>{{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -4815,8 +5394,9 @@ partial dictionary MLOpSupportLimits {
     1. Let |indicesShapeExpected| be a copy of |input|'s [=MLOperand/shape=].
     1. Set |indicesShapeExpected|[|axis|] to |indices|'s [=MLOperand/shape=][|axis|].
     1. If |indices|'s [=MLOperand/shape=] is not equal to |indicesShapeExpected|, then [=exception/throw=] a {{TypeError}}.
+    1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and |indices|'s [=MLOperand/shape=].
     1. *Make graph connections:*
-        1. Let |output| be the result of [=copying an MLOperand=] given |input|.
+        1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |desc|.
         1. Let |operator| be an [=operator=] for the "gatherElements" operation, given |input|, |indices|, and |options|.
         1. Set |output|.{{MLOperand/[[operator]]}} to |operator|.
         1. Set |operator|'s [=operator/inputs=] to |input| and |indices|.
@@ -4935,23 +5515,31 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{indices}}</td>
     <td>{{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}</td>
+    <td>{{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -5127,18 +5715,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -5248,27 +5842,37 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{b}}</td>
     <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLGemmOptions/c}}</td>
     <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>0 to 2</td>
     <td>0 to 2</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
 </table>
@@ -5456,47 +6060,65 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{weight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{recurrentWeight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{MLGruOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLGruOptions/recurrentBias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLGruOptions/initialHiddenState}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>*outputs[0]*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>*outputs[1]* if {{MLGruOptions/returnSequence}} is true</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -5562,8 +6184,11 @@ partial dictionary MLOpSupportLimits {
         1. Let |activations| be « {{MLRecurrentNetworkActivation/"sigmoid"}}, {{MLRecurrentNetworkActivation/"tanh"}} ».
     1. *Calculate the output shape:*
         1. Let |desc0| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and « |numDirections|, |batchSize|, |hiddenSize| ».
-        1. If |options|.{{MLGruOptions/returnSequence}} is true, then:
-            1. Let |desc1| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and « |steps|, |numDirections|, |batchSize|, |hiddenSize| ».
+        1. Let |desc1| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and « |steps|, |numDirections|, |batchSize|, |hiddenSize| ».
+            <details class=note>
+              <summary>Why build |desc1| unconditionally?</summary>
+              Some underlying platforms produce the full-sequence output tensor regardless of {{MLGruOptions/returnSequence}}. Therefore, |desc1| also needs to be valid.
+            </details>
     1. *Make graph connections:*
         1. Let |operator| be an [=operator=] for the "gru" operation, given |weight|, |recurrentWeight|, |steps|, |hiddenSize| and |options|.
         1. Let |output0| be the result of [=creating an MLOperand=] given [=this=] and |desc0|.
@@ -5599,11 +6224,12 @@ partial dictionary MLOpSupportLimits {
 
       if (!hiddenState) {
         const desc = {
-          dataType: 'float32',
+          dataType: input.dataType,
           shape: [numDirections, batchSize, hiddenSize]
         };
         const totalSize = numDirections * batchSize * hiddenSize;
-        hiddenState = builder.constant(desc, new Float32Array(totalSize).fill(0));
+        const bytesPerElement = {float32: 4, float16: 2, bfloat16: 2}[input.dataType];
+        hiddenState = builder.constant(desc, new Uint8Array(totalSize * bytesPerElement));
       }
 
       let currentWeight = [];
@@ -5637,14 +6263,14 @@ partial dictionary MLOpSupportLimits {
             null);
         let currentHidden = squeeze(
           builder,
-          builder.slice(hiddenState, [dir, 0, 0], [1, batchSize, hiddenSize]));
+          builder.slice(hiddenState, [dir, 0, 0], [1, batchSize, hiddenSize]), [0]);
 
         for (let step = 0; step < steps; ++step) {
           const slice =
             (dir == 1 || direction == 'backward' ? steps - step - 1 : step);
           const currentInput = squeeze(
             builder,
-            builder.slice(input, [slice, 0, 0], [1, batchSize, inputSize]));
+            builder.slice(input, [slice, 0, 0], [1, batchSize, inputSize]), [0]);
 
           currentHidden = builder.gruCell(
             currentInput,
@@ -5749,11 +6375,11 @@ partial dictionary MLOpSupportLimits {
 <dl dfn-type=dict-member dfn-for=MLGruCellOptions>
     : <dfn>bias</dfn>
     ::
-        The 1-D input bias tensor of shape *[3 * hiddenSize]*. The ordering of the bias vectors in the second dimension of the tensor shape is specified according to {{MLGruOptions/layout}}.
+        The 1-D input bias tensor of shape *[3 * hiddenSize]*. The ordering of the bias vectors in the first dimension of the tensor shape is specified according to {{MLGruCellOptions/layout}}.
 
     : <dfn>recurrentBias</dfn>
     ::
-        The 1-D recurrent bias tensor of shape *[3 * hiddenSize]*. The ordering of the bias vectors in the second dimension of the tensor shape is specified according to {{MLGruOptions/layout}}.
+        The 1-D recurrent bias tensor of shape *[3 * hiddenSize]*. The ordering of the bias vectors in the first dimension of the tensor shape is specified according to {{MLGruCellOptions/layout}}.
 
     : <dfn>resetAfter</dfn>
     ::
@@ -5761,7 +6387,7 @@ partial dictionary MLOpSupportLimits {
 
     : <dfn>layout</dfn>
     ::
-        The ordering of the weight and bias vectors for the internal gates of GRU, specifically the `update (z)`, `reset (r)`, and `new (n)` gate, as indicated in the second dimension of the weight and bias tensor shape.
+        The ordering of the weight and bias vectors for the internal gates of GRU, specifically the `update (z)`, `reset (r)`, and `new (n)` gate, as indicated in the first dimension of the weight and bias tensor shape.
 
     : <dfn>activations</dfn>
     ::
@@ -5786,37 +6412,58 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{weight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{recurrentWeight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
+    <td>2</td>
+  </tr>
+  <tr>
+    <td>{{hiddenState}}</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLGruCellOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{MLGruCellOptions/recurrentBias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
 </table>
@@ -6033,18 +6680,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -6118,18 +6771,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -6239,27 +6898,37 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>{{MLInstanceNormalizationOptions/scale}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{MLInstanceNormalizationOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -6392,28 +7061,38 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{MLLayerNormalizationOptions/scale}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{MLLayerNormalizationOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -6527,18 +7206,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -6625,18 +7310,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -6737,7 +7428,7 @@ partial dictionary MLOpSupportLimits {
 
     : <dfn>recurrentBias</dfn>
     ::
-        The 2-D recurrent bias tensor of shape *[numDirections, 4 * hiddenSize]*. The ordering of the bias vectors in the first dimension of the tensor shape is specified according to {{MLLstmOptions/layout}}.
+        The 2-D recurrent bias tensor of shape *[numDirections, 4 * hiddenSize]*. The ordering of the bias vectors in the second dimension of the tensor shape is specified according to {{MLLstmOptions/layout}}.
 
     : <dfn>peepholeWeight</dfn>
     ::
@@ -6749,7 +7440,7 @@ partial dictionary MLOpSupportLimits {
 
     : <dfn>initialCellState</dfn>
     ::
-        The 3-D initial hidden state tensor of shape *[numDirections, batchSize, hiddenSize]*. When not specified, implementations must use a tensor filled with zero.
+        The 3-D initial cell state tensor of shape *[numDirections, batchSize, hiddenSize]*. When not specified, implementations must use a tensor filled with zero.
 
     : <dfn>returnSequence</dfn>
     ::
@@ -6761,7 +7452,7 @@ partial dictionary MLOpSupportLimits {
 
     : <dfn>layout</dfn>
     ::
-        The ordering of the weight and bias vectors for the internal gates of LSTM, specifically the `input (i)`, `output (o)`, `forget (f)`, and `cell (g)` gate, as indicated in the first dimension of the weight and bias tensor shapes.
+        The ordering of the weight and bias vectors for the internal gates of LSTM, specifically the `input (i)`, `output (o)`, `forget (f)`, and `cell (g)` gate, as indicated in the second dimension of the weight and bias tensor shapes.
 
     : <dfn>activations</dfn>
     ::
@@ -6786,62 +7477,86 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{weight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{recurrentWeight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{MLLstmOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLLstmOptions/recurrentBias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLLstmOptions/peepholeWeight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLLstmOptions/initialHiddenState}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>{{MLLstmOptions/initialCellState}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>*outputs[0]*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>*outputs[1]*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>3</td>
     <td>3</td>
   </tr>
   <tr>
     <td>*outputs[2]* if {{MLLstmOptions/returnSequence}} is true</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -6920,8 +7635,11 @@ partial dictionary MLOpSupportLimits {
         1. Let |activations| be « {{MLRecurrentNetworkActivation/"sigmoid"}}, {{MLRecurrentNetworkActivation/"tanh"}}, {{MLRecurrentNetworkActivation/"tanh"}} ».
     1. *Calculate the output shape:*
         1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and « |numDirections|, |batchSize|, |hiddenSize| ».
-        1. If |options|.{{MLLstmOptions/returnSequence}} is true, then:
-            1. Let |desc2| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and « |steps|, |numDirections|, |batchSize|, |hiddenSize| ».
+        1. Let |desc2| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and « |steps|, |numDirections|, |batchSize|, |hiddenSize| ».
+            <details class=note>
+              <summary>Why build |desc2| unconditionally?</summary>
+              Some underlying platforms produce the full-sequence output tensor regardless of {{MLLstmOptions/returnSequence}}. Therefore, |desc2| also needs to be valid.
+            </details>
     1. *Make graph connections:*
         1. Let |operator| be an [=operator=] for the "lstm" operation, given |weight|, |recurrentWeight|, |steps|, |hiddenSize| and |options|.
         1. Let |output0| be the result of [=creating an MLOperand=] given [=this=] and |desc|.
@@ -6958,23 +7676,24 @@ partial dictionary MLOpSupportLimits {
       const numDirections = (direction == 'both' ? 2 : 1);
       let hiddenState = options.initialHiddenState;
       let cellState = options.initialCellState;
+      const bytesPerElement = {float32: 4, float16: 2, bfloat16: 2}[input.dataType];
 
       if (!hiddenState) {
         const desc = {
-          dataType: 'float32',
+          dataType: input.dataType,
           shape: [numDirections, batchSize, hiddenSize]
         };
         const totalSize = numDirections * batchSize * hiddenSize;
-        hiddenState = builder.constant(desc, new Float32Array(totalSize).fill(0));
+        hiddenState = builder.constant(desc, new Uint8Array(totalSize * bytesPerElement));
       }
 
       if (!cellState) {
         const desc = {
-          dataType: 'float32',
+          dataType: input.dataType,
           shape: [numDirections, batchSize, hiddenSize]
         };
         const totalSize = numDirections * batchSize * hiddenSize;
-        cellState = builder.constant(desc, new Float32Array(totalSize).fill(0));
+        cellState = builder.constant(desc, new Uint8Array(totalSize * bytesPerElement));
       }
 
       let currentWeight = [];
@@ -7018,17 +7737,17 @@ partial dictionary MLOpSupportLimits {
 
         let currentHidden = squeeze(
           builder,
-          builder.slice(hiddenState, [dir, 0, 0], [1, batchSize, hiddenSize]));
+          builder.slice(hiddenState, [dir, 0, 0], [1, batchSize, hiddenSize]), [0]);
         let currentCell = squeeze(
           builder,
-          builder.slice(cellState, [dir, 0, 0], [1, batchSize, hiddenSize]));
+          builder.slice(cellState, [dir, 0, 0], [1, batchSize, hiddenSize]), [0]);
 
         for (let step = 0; step < steps; ++step) {
           const slice =
             (dir == 1 || direction == 'backward' ? steps - step - 1 : step);
           const currentInput = squeeze(
             builder,
-            builder.slice(input, [slice, 0, 0], [1, batchSize, inputSize]));
+            builder.slice(input, [slice, 0, 0], [1, batchSize, inputSize]), [0]);
 
           [currentHidden, currentCell] = builder.lstmCell(
             currentInput,
@@ -7184,57 +7903,79 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{weight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{recurrentWeight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{hiddenState}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{cellState}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>{{MLLstmCellOptions/bias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{MLLstmCellOptions/recurrentBias}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>{{MLLstmCellOptions/peepholeWeight}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>1</td>
     <td>1</td>
   </tr>
   <tr>
     <td>*outputs[0]*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
   <tr>
     <td>*outputs[1]*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2</td>
     <td>2</td>
   </tr>
 </table>
@@ -7480,23 +8221,31 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{a}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>2 to [=/any rank|N=]</td>
+    <td>2 to 5</td>
   </tr>
   <tr>
     <td>{{b}}</td>
     <td>[=/same type as|same as=] {{a}}</td>
-    <td>2 or [=/any rank|N=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2 to [=/any rank|N=]</td>
+    <td>2 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{a}}</td>
-    <td>2 or [=/any rank|N=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>2 to [=/any rank|N=]</td>
+    <td>2 to 5</td>
   </tr>
 </table>
 
@@ -7593,18 +8342,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -7621,8 +8376,7 @@ partial dictionary MLOpSupportLimits {
     1. If [=this=] [=MLGraphBuilder/can not build=], then [=exception/throw=] an "{{InvalidStateError}}" {{DOMException}}.
     1. If [=MLGraphBuilder/validating operand=] with [=this=] and |input| returns false, then [=exception/throw=] a {{TypeError}}.
     1. If |beginningPadding|'s [=list/size=] and |endingPadding|'s [=list/size=] are not both equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
-    1. Let |desc| be a copy of |input|.{{MLOperand/[[descriptor]]}}.
-    1. Let |outputShape| be a copy of |input|'s [=MLOperand/shape=].
+    1. Let |outputShape| be a [=list/clone=] of |input|'s [=MLOperand/shape=].
     1. [=list/For each=] |index| in [=the exclusive range|the range=] 0 to |outputShape|'s [=MLOperand/rank=], exclusive:
         1. Switch on |options|.{{MLPadOptions/mode}}:
             <dl class=switch>
@@ -7641,7 +8395,7 @@ partial dictionary MLOpSupportLimits {
         1. Add to |outputShape|[|index|] the value of |endingPadding|[|index|].
     1. If any [=list/item=] in |outputShape| is not a [=valid dimension=], then [=exception/throw=] a {{TypeError}}.
     1. Set |options|.{{MLPadOptions/value}} to the result of [=casting=] |options|.{{MLPadOptions/value}} to |input|'s [=MLOperand/dataType=].
-    1. Set |desc|.{{MLOperandDescriptor/shape}} to |outputShape|.
+    1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and |outputShape|.
     1. *Make graph connections:*
         1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |desc|.
         1. Let |operator| be an [=operator=] for the "padding" operation, given |beginningPadding|, |endingPadding| and |options|.
@@ -7783,23 +8537,56 @@ partial dictionary MLOpSupportLimits {
     `output size = ceil(1 + (input size - filter size + beginning padding + ending padding) / stride)`
 </div>
 
-<table id=tensor-limits-pooling class='data' link-for="MLGraphBuilder/averagePool2d(input, options), MLGraphBuilder/l2Pool2d(input, options), MLGraphBuilder/maxPool2d(input, options)">
-  <caption>Tensor limits for pooling operations</caption>
+<table id=tensor-limits-pooling-averagepool2d-l2pool2d class='data' link-for="MLGraphBuilder/averagePool2d(input, options), MLGraphBuilder/l2Pool2d(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/averagePool2d()}}/{{MLGraphBuilder/l2Pool2d()}}</caption>
   <thead>
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>specified as part of operation steps</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
+    <td>4</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-pooling-maxpool2d class='data' link-for="MLGraphBuilder/maxPool2d(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/maxPool2d()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
+    <td>4</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -7852,7 +8639,6 @@ partial dictionary MLOpSupportLimits {
     1. If |options|.{{MLPool2dOptions/dilations}} does not [=map/exist=], then set |options|.{{MLPool2dOptions/dilations}} to the [=/list=] « 1, 1 ».
     1. If |options|.{{MLPool2dOptions/dilations}}'s [=list/size=] is not 2, then [=exception/throw=] a {{TypeError}}.
     1. If any [=list/item=] in |options|.{{MLPool2dOptions/dilations}} is 0, then [=exception/throw=] a {{TypeError}}.
-    1. Let |desc| be a copy of |input|.{{MLOperand/[[descriptor]]}}.
     1. *Calculate the output shape:*
         1. Let « |windowHeight|, |windowWidth| » be |options|.{{MLPool2dOptions/windowDimensions}}.
         1. Let « |calculatedOutputHeight|, |calculatedOutputWidth| » be the result of [=MLGraphBuilder/calculating conv2d output sizes=] given |inputHeight|, |inputWidth|, |windowHeight|, |windowWidth|, |options|.{{MLPool2dOptions/padding}}, |options|.{{MLPool2dOptions/strides}}, and |options|.{{MLPool2dOptions/dilations}}.
@@ -7880,7 +8666,7 @@ partial dictionary MLOpSupportLimits {
                 : {{MLInputOperandLayout/"nhwc"}}
                 :: Let |outputShape| be « |batches|, |outputHeight|, |outputWidth|, |channels| ».
             </dl>
-        1. Set |desc|.{{MLOperandDescriptor/shape}} to |outputShape|.
+        1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and |outputShape|.
     1. *Make graph connections:*
         1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |desc|.
         1. Let |operator| be an [=operator=] for the |op| operation, given |options|.
@@ -7896,14 +8682,14 @@ partial dictionary MLOpSupportLimits {
   </summary>
     <div algorithm>
     The <dfn method for=MLGraphBuilder>averagePool2d(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/pooling-op|creating an pooling operation=] given "averagePool2d", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/pooling-op|creating an pooling operation=] given "averagePool2d", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>l2Pool2d(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/pooling-op|creating a pooling operation=] given "l2Pool2d", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/pooling-op|creating a pooling operation=] given "l2Pool2d", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
@@ -7964,22 +8750,30 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   <tr>
     <td>{{slope}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -8095,24 +8889,111 @@ partial dictionary MLOpSupportLimits {
     **Returns:** an {{MLOperand}}. The output N-D tensor of [=MLOperand/rank=] in the range 0 to {{MLGraphBuilder/reduceL1(input, options)/input}}'s [=MLOperand/rank=], inclusive, depending on {{MLReduceOptions/axes}} and {{MLReduceOptions/keepDimensions}}. If the input operand is a scalar, the reduction function is applied to the scalar value, and the output is also a scalar.
 </div>
 
-<table id=tensor-limits-reduction class='data' link-for="MLGraphBuilder/reduceL1(input, options), MLGraphBuilder/reduceL2(input, options), MLGraphBuilder/reduceLogSum(input, options), MLGraphBuilder/reduceLogSumExp(input, options), MLGraphBuilder/reduceMax(input, options), MLGraphBuilder/reduceMean(input, options), MLGraphBuilder/reduceMin(input, options), MLGraphBuilder/reduceProduct(input, options), MLGraphBuilder/reduceSum(input, options), MLGraphBuilder/reduceSumSquare(input, options)">
-  <caption>Tensor limits for reduction-operations</caption>
+<table id=tensor-limits-reduction-reducel1-reducesum-reducesumsquare class='data' link-for="MLGraphBuilder/reduceL1(input, options), MLGraphBuilder/reduceSum(input, options), MLGraphBuilder/reduceSumSquare(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/reduceL1()}}/{{MLGraphBuilder/reduceSum()}}/{{MLGraphBuilder/reduceSumSquare()}}</caption>
   <thead>
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>specified as part of operation steps</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-reduction-reducel2-reducelogsum-reducelogsumexp-reducemean class='data' link-for="MLGraphBuilder/reduceL2(input, options), MLGraphBuilder/reduceLogSum(input, options), MLGraphBuilder/reduceLogSumExp(input, options), MLGraphBuilder/reduceMean(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/reduceL2()}}/{{MLGraphBuilder/reduceLogSum()}}/{{MLGraphBuilder/reduceLogSumExp()}}/{{MLGraphBuilder/reduceMean()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-reduction-reducemax-reducemin class='data' link-for="MLGraphBuilder/reduceMax(input, options), MLGraphBuilder/reduceMin(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/reduceMax()}}/{{MLGraphBuilder/reduceMin()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+</table>
+
+<table id=tensor-limits-reduction-reduceproduct class='data' link-for="MLGraphBuilder/reduceProduct(input, options)">
+  <caption>Tensor limits for {{MLGraphBuilder/reduceProduct()}}</caption>
+  <thead>
+    <tr>
+      <th>operand</th>
+      <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
+      <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
+    </tr>
+  </thead>
+  <tr>
+    <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
+  </tr>
+  <tr>
+    <td>*output*</td>
+    <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -8197,28 +9078,28 @@ partial dictionary MLOpSupportLimits {
   </summary>
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceL1(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceL1", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceL1", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceL2(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceL2", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceL2", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceLogSum(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceLogSum", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceLogSum", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceLogSumExp(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceLogSumExp", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceLogSumExp", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
@@ -8232,7 +9113,7 @@ partial dictionary MLOpSupportLimits {
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceMean(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceMean", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceMean", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
@@ -8246,21 +9127,21 @@ partial dictionary MLOpSupportLimits {
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceProduct(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceProduct", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceProduct", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceSum(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceSum", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceSum", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
 
     <div algorithm>
     The <dfn method for=MLGraphBuilder>reduceSumSquare(|input|, |options|)</dfn> method steps are:
-        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceSumSquare", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
+        1. Let |output| be the result of [=MLGraphBuilder/creating reduction operation=] given "reduceSumSquare", |input|, |options|, and « {{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"uint64"}} ».
             1. If that [=exception/throws=] an error, then re-[=exception/throw=] the error.
         1. Return |output|.
     </div>
@@ -8277,7 +9158,15 @@ partial dictionary MLOpSupportLimits {
     }
 
     function reduceLogSumExp(builder, input, options) {
-      return builder.log(builder.reduceSum(builder.exp(input), options));
+      // This is numerically more stable than the direct decomposition
+      // log(reduceSum(exp(input))): subtracting the maximum keeps the
+      // exponentials in range, and the maximum is added back at the end.
+      const maxX =
+        builder.reduceMax(input, {axes: options.axes, keepDimensions: true});
+      const sumExpX =
+        builder.reduceSum(builder.exp(builder.sub(input, maxX)), options);
+      return builder.add(
+        builder.log(sumExpX), builder.reshape(maxX, sumExpX.shape));
     }
 
     function reduceSumSquare(builder, input, options) {
@@ -8319,18 +9208,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"int64"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -8443,6 +9338,7 @@ partial dictionary MLOpSupportLimits {
             vy1 = vx0y1 * (1 - tx) + vx1y1 * tx
             output tensor value = vy0 * (1 - ty) + vy1 * ty
             ```
+
         </dl>
 
     : <dfn>scales</dfn>
@@ -8469,17 +9365,23 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
-    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}, {{MLOperandDataType/"uint8"}}, {{MLOperandDataType/"int8"}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
+    <td>4</td>
     <td>4</td>
   </tr>
 </table>
@@ -8580,18 +9482,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -8613,8 +9521,7 @@ partial dictionary MLOpSupportLimits {
     1. If any [=list/item=] in |newShape| is not a [=valid dimension=], then [=exception/throw=] a {{TypeError}}.
     1. Let |inputElementCount| be the product of all [=list/items=] in |input|'s [=MLOperand/shape=]. Empty dimensions yield an |inputElementCount| of 1.
     1. If product of all values in |newShape| is not equal to |inputElementCount|, then [=exception/throw=] a {{TypeError}}.
-    1. Let |desc| be a copy of |input|.{{MLOperand/[[descriptor]]}}.
-    1. Set |desc|.{{MLOperandDescriptor/shape}} to |newShape|.
+    1. Let |desc| be the result of [=creating an MLOperandDescriptor=] given |input|'s [=MLOperand/dataType=] and |newShape|.
     1. *Make graph connections:*
         1. Let |output| be the result of [=creating an MLOperand=] given [=this=] and |desc|.
         1. Let |operator| be an [=operator=] for the "reshape" operation, given |options|.
@@ -8651,7 +9558,7 @@ partial dictionary MLOpSupportLimits {
 <div dfn-for="MLGraphBuilder/reverse(input, options)" dfn-type=argument>
     **Arguments:**
         - <dfn>input</dfn>: an {{MLOperand}}. The input tensor.
-        - <dfn>options</dfn>: an {{MLOperatorOptions}}. Specifies the optional parameters of the operation.
+        - <dfn>options</dfn>: an {{MLReverseOptions}}. Specifies the optional parameters of the operation.
 
     **Returns:**
         - an {{MLOperand}}. The output tensor of the same shape as {{MLGraphBuilder/reverse(input, options)/input}}.
@@ -8663,18 +9570,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -8692,8 +9605,8 @@ partial dictionary MLOpSupportLimits {
     1. If [=MLGraphBuilder/validating operand=] with [=this=] and |input| returns false, then [=exception/throw=] a {{TypeError}}.
     1. If |input|'s [=MLOperand/dataType=] is not one of its [=/allowed data types=] (according to [this table](#tensor-limits-reverse)), then [=exception/throw=] a {{TypeError}}.
     1. Let |inputRank| be |input|'s [=MLOperand/rank=].
-    1. If |axes| is not given, then let |axes| be [=the range=] 0 to |inputRank|, exclusive.
-    1. Otherwise, if |axes| contains duplicate values, or if any of its elements is not in [=the range=] 0 to |inputRank|, exclusive, then return failure.
+    1. If |options|.{{MLReverseOptions/axes}} does not [=map/exist=], then set it to [=the range=] 0 to |inputRank|, exclusive.
+    1. Otherwise, if |options|.{{MLReverseOptions/axes}} contains duplicate values, or if any of its [=list/items=] is not in [=the range=] 0 to |inputRank|, exclusive, then [=exception/throw=] a {{TypeError}}.
     1. *Make graph connections:*
         1. Let |output| be the result of [=copying an MLOperand=] given |input|.
         1. Let |operator| be an [=operator=] for the "reverse" operation and |options|.
@@ -8753,28 +9666,38 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{indices}}</td>
     <td>{{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}</td>
+    <td>{{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{updates}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -8857,7 +9780,7 @@ partial dictionary MLOpSupportLimits {
 
     const updates1 = builder.constant(
       {dataType: 'float32', shape: [2, 3]},
-      new Uint32Array([-1, -2, -3, -4, -5, -6]));
+      new Float32Array([-1, -2, -3, -4, -5, -6]));
 
     const output1 = builder.scatterElements(input1, indices1, updates1);
 
@@ -8887,7 +9810,7 @@ partial dictionary MLOpSupportLimits {
       {dataType: 'uint32', shape: [4, 1]}, new Uint32Array([2, 1, 0, 2]));
 
     const updates2 = builder.constant(
-      {dataType: 'float32', shape: [4, 1]}, new Uint32Array([-1, -2, -3, -4]));
+      {dataType: 'float32', shape: [4, 1]}, new Float32Array([-1, -2, -3, -4]));
 
     const output2 = builder.scatterElements(input1, indices2, updates2, {axis: 1});
 
@@ -8927,7 +9850,7 @@ partial dictionary MLOpSupportLimits {
       {dataType: 'uint32', shape: [1, 2, 2]}, new Uint32Array([0, 2, 1, 3]));
 
     const updates3 = builder.constant(
-      {dataType: 'float32', shape: [1, 2, 2]}, new Uint32Array([-1, -2, -3, -4]));
+      {dataType: 'float32', shape: [1, 2, 2]}, new Float32Array([-1, -2, -3, -4]));
 
     const output3 = builder.scatterElements(input3, indices3, updates3, {axis: 0});
   </pre>
@@ -8966,28 +9889,38 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{indices}}</td>
     <td>{{MLOperandDataType/"int32"}}, {{MLOperandDataType/"uint32"}}, {{MLOperandDataType/"int64"}}</td>
+    <td>{{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>{{updates}}</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -9058,7 +9991,7 @@ partial dictionary MLOpSupportLimits {
       {dataType: 'uint32', shape: [4, 1]}, new Uint32Array([4, 3, 1, 7]));
 
     const updates1 = builder.constant(
-      {dataType: 'uint32', shape: [4]}, new Uint32Array([-1, -2, -3, -4]));
+      {dataType: 'float32', shape: [4]}, new Float32Array([-1, -2, -3, -4]));
 
     const output1 = builder.scatterND(input1, indices1, updates1);
 
@@ -9081,7 +10014,7 @@ partial dictionary MLOpSupportLimits {
       {dataType: 'uint32', shape: [2, 2]}, new Uint32Array([0, 0, 1, 1]));
 
     const updates2 =
-      builder.constant({dataType: 'uint32', shape: [2]}, new Uint32Array([-1, -2]));
+      builder.constant({dataType: 'float32', shape: [2]}, new Float32Array([-1, -2]));
 
     const output2 = builder.scatterND(input2, indices2, updates2);
 
@@ -9104,10 +10037,10 @@ partial dictionary MLOpSupportLimits {
       {dataType: 'float32', shape: [3, 2]}, new Float32Array([0, 1, 2, 3, 4, 5]));
 
     const indices3 = builder.constant(
-      {dataType: 'uint32', shape: [2, 1]}, new Uint32Array([1, 0]));
+      {dataType: 'uint32', shape: [2, 1]}, new Uint32Array([2, 0]));
 
     const updates3 = builder.constant(
-      {dataType: 'uint32', shape: [2, 2]}, new Uint32Array([-1, -2, -3, 4]));
+      {dataType: 'float32', shape: [2, 2]}, new Float32Array([-1, -2, -3, -4]));
 
     const output3 = builder.scatterND(input3, indices3, updates3);
 
@@ -9136,7 +10069,7 @@ partial dictionary MLOpSupportLimits {
       {dataType: 'uint32', shape: [2, 2]}, new Uint32Array([0, 1, 1, 0]));
 
     const updates4 = builder.constant(
-      {dataType: 'uint32', shape: [2, 2]}, new Uint32Array([-1, -2, -3, 4]));
+      {dataType: 'float32', shape: [2, 2]}, new Float32Array([-1, -2, -3, -4]));
 
     const output4 = builder.scatterND(input4, indices4, updates4);
   </pre>
@@ -9171,18 +10104,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -9270,18 +10209,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}, {{MLOperandDataType/"int8"}}, {{MLOperandDataType/"uint8"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -9360,18 +10305,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -9448,18 +10399,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -9492,8 +10449,12 @@ partial dictionary MLOpSupportLimits {
     </summary>
     <pre highlight="js">
     function softplus(builder, input) {
-      return builder.log(
-        builder.add(builder.exp(input), builder.constant(input.dataType, 1)));
+      const zero = builder.constant(input.dataType, 0);
+      const one = builder.constant(input.dataType, 1);
+      return builder.add(
+        builder.max(zero, input),
+        builder.log(
+          builder.add(one, builder.exp(builder.neg(builder.abs(input))))));
     }
     </pre>
   </details>
@@ -9541,18 +10502,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -9689,18 +10656,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>1 to [=/any rank|N=]</td>
+    <td>1 to 5</td>
   </tr>
   <tr>
     <td>*outputs*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>1 to 5</td>
   </tr>
 </table>
 
@@ -9727,10 +10700,11 @@ partial dictionary MLOpSupportLimits {
     1. Let |axis| be |options|.{{MLSplitOptions/axis}}.
     1. If |axis| is greater than or equal to |input|'s [=MLOperand/rank=], then [=exception/throw=] a {{TypeError}}.
     1. If |splits| is an {{unsigned long}}, then:
-        1. If |splits| is 0, then [=exception/throw=] a {{TypeError}}.
+        1. If |splits| is not a [=valid tensor count=], then [=exception/throw=] a {{TypeError}}.
         1. If |input|'s [=MLOperand/shape=][|axis|] % |splits| is not 0, then [=exception/throw=] a {{TypeError}}.
         1. Otherwise, let |splitCount| be |splits|.
     1. If |splits| is a [=sequence=]<{{unsigned long}}>, then:
+        1. If |splits| [=list/size=] is not a [=valid tensor count=], then [=exception/throw=] a {{TypeError}}.
         1. If any of its [=list/items=] is equal to 0, then [=exception/throw=] a {{TypeError}}.
 
             Issue(391): If 0-size dimensions are allowed, revise the above step.
@@ -9805,18 +10779,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"bfloat16"}}</td>
     <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -9849,13 +10829,12 @@ partial dictionary MLOpSupportLimits {
     </summary>
     <pre highlight="js">
     function tanh(builder, input) {
-      return builder.div(
-        builder.sub(
-          builder.exp(builder.mul(builder.constant(input.dataType, 2), input)),
-          builder.constant(input.dataType, 1)),
-        builder.add(
-          builder.exp(builder.mul(builder.constant(input.dataType, 2), input)),
-          builder.constant(input.dataType, 1)));
+      const one = builder.constant(input.dataType, 1);
+      const expNeg2AbsX = builder.exp(
+        builder.mul(builder.constant(input.dataType, -2), builder.abs(input)));
+      return builder.mul(
+        builder.sign(input),
+        builder.div(builder.sub(one, expNeg2AbsX), builder.add(one, expNeg2AbsX)));
     }
     </pre>
   </details>
@@ -9891,18 +10870,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -10050,18 +11035,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -10133,18 +11124,24 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{input}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>2 to [=/any rank|N=]</td>
+    <td>2 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{input}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}</td>
     <td>[=/same rank as|same as=] {{input}}</td>
+    <td>2 to 5</td>
   </tr>
 </table>
 
@@ -10273,28 +11270,38 @@ partial dictionary MLOpSupportLimits {
     <tr>
       <th>operand</th>
       <th>[=/allowed data types=]</th>
+      <th>[=/required data types=]</th>
       <th>[=/allowed ranks=]</th>
+      <th>[=/required ranks=]</th>
     </tr>
   </thead>
   <tr>
     <td>{{condition}}</td>
     <td>{{MLOperandDataType/"uint8"}}</td>
+    <td>{{MLOperandDataType/"uint8"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{trueValue}}</td>
     <td>[=/any data type|any=]</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>{{falseValue}}</td>
     <td>[=/same type as|same as=] {{trueValue}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
   <tr>
     <td>*output*</td>
     <td>[=/same type as|same as=] {{trueValue}}</td>
+    <td>{{MLOperandDataType/"float32"}}, {{MLOperandDataType/"float16"}}, {{MLOperandDataType/"int32"}}</td>
     <td>[=/any rank|N=]</td>
+    <td>0 to 5</td>
   </tr>
 </table>
 
@@ -10452,9 +11459,13 @@ To <dfn>cast</dfn> a number |x| to a given {{MLOperandDataType}} |dataType|, per
 1. Switch on |dataType|:
     <dl class=switch>
         : {{MLOperandDataType/"float32"}}
-        :: Return [=ConvertToFloat=](|x|, 32).
+        :: Return [=ConvertToFloat=](|x|, {{MLOperandDataType/"float32"}}).
         : {{MLOperandDataType/"float16"}}
-        :: Return [=ConvertToFloat=](|x|, 16).
+        :: Return [=ConvertToFloat=](|x|, {{MLOperandDataType/"float16"}}).
+        : {{MLOperandDataType/"bfloat16"}}
+        :: Return [=ConvertToFloat=](|x|, {{MLOperandDataType/"bfloat16"}}).
+        : {{MLOperandDataType/"float8e4m3"}}
+        :: Return [=ConvertToFloat=](|x|, {{MLOperandDataType/"float8e4m3"}}).
         : {{MLOperandDataType/"int64"}}
         :: Return [=ConvertToInt=](|x|, 64, "signed").
         : {{MLOperandDataType/"uint64"}}
@@ -10462,7 +11473,7 @@ To <dfn>cast</dfn> a number |x| to a given {{MLOperandDataType}} |dataType|, per
         : {{MLOperandDataType/"int32"}}
         :: Return [=ConvertToInt=](|x|, 32, "signed").
         : {{MLOperandDataType/"uint32"}}
-        :: Return [=ConvertToInt=](|x|, 32, "signed").
+        :: Return [=ConvertToInt=](|x|, 32, "unsigned").
         : {{MLOperandDataType/"int8"}}
         :: Return [=ConvertToInt=](|x|, 8, "signed").
         : {{MLOperandDataType/"uint8"}}
@@ -10472,29 +11483,43 @@ To <dfn>cast</dfn> a number |x| to a given {{MLOperandDataType}} |dataType|, per
 NOTE: The input to [=cast=] is an abstract number with unlimited range and precision, including the special values Infinity, -Infinity and NaN. The output is also an abstract number, but exactly representable as the specified type.
 
 <div algorithm>
-The <dfn>ConvertToFloat</dfn>(|x|, |bitLength|) steps are:
+The <dfn>ConvertToFloat</dfn>(|x|, |dataType|) steps are:
 
 1. If |x| is NaN, then return NaN.
-1. Switch on |bitLength|:
+1. Switch on |dataType|:
     <dl class=switch>
-        : 32
+        : {{MLOperandDataType/"float32"}}
         ::
             1. Let |upperBound| be 2<sup>128</sup>.
             1. Let |lowerBound| be -2<sup>128</sup>.
-            1. Let |S| be the set of [[IEEE-754-2019]] binary32 floating point values except -0, but with the special values |upperBound| and |lowerBound| added.
-        : 16
+            1. Let |S| be the set of finite [[IEEE-754-2019]] binary32 floating point values except -0, but with the special values |upperBound| and |lowerBound| added.
+        : {{MLOperandDataType/"float16"}}
         ::
             1. Let |upperBound| be 2<sup>16</sup>.
             1. Let |lowerBound| be -2<sup>16</sup>.
-            1. Let |S| be the set of [[IEEE-754-2019]] binary16 floating point values except -0, but with the special values |upperBound| and |lowerBound| added.
+            1. Let |S| be the set of finite [[IEEE-754-2019]] binary16 floating point values except -0, but with the special values |upperBound| and |lowerBound| added.
+        : {{MLOperandDataType/"bfloat16"}}
+        ::
+            1. Let |upperBound| be 2<sup>128</sup>.
+            1. Let |lowerBound| be -2<sup>128</sup>.
+            1. Let |S| be the set of finite [[IEEE-754-2019]] binary32 floating point values whose encoding has its 16 least significant bits equal to zero (that is, the finite values representable as {{MLOperandDataType/"bfloat16"}}) except -0, but with the special values |upperBound| and |lowerBound| added.
+        : {{MLOperandDataType/"float8e4m3"}}
+        ::
+            1. Let |upperBound| be 480.
+            1. Let |lowerBound| be -480.
+            1. Let |S| be the set of finite floating point values of the E4M3 format of [[OCP-OFP8]] except -0, but with the special values |upperBound| and |lowerBound| added.
     </dl>
 1. Let |y| be the number in |S| that is closest to |x|, selecting the number with an even significand if there are two [=equally close values=]. The two special values |lowerBound| and |upperBound| are considered to have even significands for this purpose.
-1. If |y| is |upperBound|, then return +Infinity.
-1. If |y| is |lowerBound|, then return -Infinity.
+1. If |y| is |upperBound|, then:
+    1. If |dataType| is {{MLOperandDataType/"float8e4m3"}}, then return 448.
+    1. Return +Infinity.
+1. If |y| is |lowerBound|, then:
+    1. If |dataType| is {{MLOperandDataType/"float8e4m3"}}, then return -448.
+    1. Return -Infinity.
 1. If |y| is +0 and |x| is negative, then return -0.
 1. Return |y|.
 
-NOTE: This is based on a definition in [[WEBIDL]], but extended to cover 16-bit floating point values.
+NOTE: This is based on a definition in [[WEBIDL]], but extended to cover 16-bit and 8-bit floating point values. The special values |upperBound| and |lowerBound| are the values that would follow the largest finite magnitude if the encoding continued. For {{MLOperandDataType/"float8e4m3"}} these values are not representable, as the format has no infinities, so this algorithm performs the saturating conversion of [[OCP-OFP8]]: out-of-range values and infinities convert to the largest finite magnitude, 448, while NaN is preserved.
 
 </div>
 
@@ -10611,7 +11636,7 @@ Operations present in other neural network inference APIs can often be emulated 
           axes.push(i);
         });
       const shape = Array.from(input.shape);
-      for (let axis in axes.sort().reverse())
+      for (let axis of axes.sort().reverse())
         if (axis < shape.length && shape[axis] == 1)
           shape.splice(axis, 1);
       return builder.reshape(input, shape);
@@ -10630,7 +11655,7 @@ Operations present in other neural network inference APIs can often be emulated 
     <pre highlight="js">
     function unsqueeze(builder, input, axes) {
       const shape = Array.from(input.shape);
-      for (let axis in axes.sort())
+      for (let axis of axes.sort())
         shape.splice(axis, 0, 1);
       return builder.reshape(input, shape);
     }
@@ -10693,10 +11718,18 @@ Operations present in other neural network inference APIs can often be emulated 
   <tr>
     <td>{{MLOperandDataType/uint8}}</td>
     <td>{{Uint8Array}}</td>
+  <tr>
+    <td>{{MLOperandDataType/bfloat16}}</td>
+    <td>{{Uint16Array}}</td>
+  <tr>
+    <td>{{MLOperandDataType/float8e4m3}}</td>
+    <td>{{Uint8Array}}</td>
   </tr>
 </table>
 
-<p class="note">{{Float16Array}} is at <a href="https://tc39.es/process-document/">ECMA Stage 3</a> signaling its design is finished. Implementers wanting to enable this type ahead native implementations can emulate the type by passing raw bits via {{Uint16Array}}. <a href="https://github.com/webmachinelearning/webnn/issues/373">[Issue webnn#373]</a></p>
+<p class="note">{{Float16Array}} is now part of [[ECMASCRIPT]]. Before it was available, implementations of this API emulated it by passing the raw bits of {{MLOperandDataType/"float16"}} values via {{Uint16Array}} (<a href="https://github.com/webmachinelearning/webnn/issues/373">[Issue webnn#373]</a>). According to this table, {{Uint16Array}} is not accepted for {{MLOperandDataType/"float16"}}, and {{Float16Array}} is not accepted for {{MLOperandDataType/"bfloat16"}}.</p>
+
+<p class="note">There are no {{ArrayBufferView}} types dedicated to {{MLOperandDataType/"bfloat16"}} and {{MLOperandDataType/"float8e4m3"}}. Each element of a {{Uint16Array}} holds the 16-bit encoding of one {{MLOperandDataType/"bfloat16"}} value as a bit pattern in the platform's native byte order, the same convention {{Float16Array}} uses for {{MLOperandDataType/"float16"}} values, and each element of a {{Uint8Array}} holds the 8-bit encoding of one {{MLOperandDataType/"float8e4m3"}} value, using the encodings described in [[#api-mloperanddescriptor]]. Independently of this table, a {{Uint8Array}} is accepted as a generic view for any {{MLOperandDataType}}, see [=validate buffer with descriptor=].</p>
 
 <h2 id="acknowledgements">Acknowledgements</h2>
 
@@ -10728,6 +11761,126 @@ Thanks to Dwayne Robinson, Joshua Lochner and Wanming Lin for their work investi
 Thanks to Feng Dai for his continuous contributions that keep web-platform-tests evolving alongside the specification.
 
 Thanks to Fuqiao Xue and the W3C Internationalization Activity for reviews and suggestions.
+
+<h2 id="changes">Changes</h2>
+
+*This section is non-normative.*
+
+This section documents changes made to this specification since its previous major publication in terms of <a href="https://www.w3.org/policies/process/#correction-classes">Classes of Changes</a>.
+
+    <details>
+    <summary>Detailed changes between Candidate Recommendation Snapshot <a href="https://www.w3.org/TR/2024/CR-webnn-20240411/">11 April 2024</a> and <a href="https://www.w3.org/TR/2026/CR-webnn-20260122/">22 January 2026</a></summary>
+
+    <p>New features (<a href="https://www.w3.org/policies/process/#class-4">class 4</a>)</p>
+    <ul>
+        <li>Expand operator set "wave 3" with new operators including dequantizeLinear, quantizeLinear, and attention operations (<a href="https://github.com/webmachinelearning/webnn/pull/805">#805</a>)</li>
+        <li>Add MLTensor API, an interface for buffer sharing between WebNN and WebGPU, and reuse across multiple MLGraphs (<a href="https://github.com/webmachinelearning/webnn/pull/787">#787</a>)</li>
+        <li>Add isNaN and isInfinite operators, new element-wise operators for checking NaN and infinite values (<a href="https://github.com/webmachinelearning/webnn/pull/858">#858</a>)</li>
+        <li>Add roundEven operator, new rounding operator using banker's rounding (<a href="https://github.com/webmachinelearning/webnn/pull/859">#859</a>)</li>
+        <li>Add accelerator selection mechanism, a simple mechanism for selecting ML accelerators (<a href="https://github.com/webmachinelearning/webnn/pull/895">#895</a>)</li>
+        <li>Expose WebNN API to shared workers and service workers to extend WebNN availability beyond window and dedicated worker (<a href="https://github.com/webmachinelearning/webnn/pull/823">#823</a>)</li>
+        <li>Add optional operator labels for more diagnosable error messages (<a href="https://github.com/webmachinelearning/webnn/pull/742">#742</a>)</li>
+        <li>Introduce MLNumber, a unified type for specifying numeric inputs of any type (<a href="https://github.com/webmachinelearning/webnn/pull/647">#647</a>)</li>
+        <li>Add rankRange to opSupportLimits() to support specifying rank ranges in support limits (<a href="https://github.com/webmachinelearning/webnn/pull/828">#828</a>)</li>
+        <li>Support rankRange for op output tensors to extend rankRange support to output tensors (<a href="https://github.com/webmachinelearning/webnn/pull/857">#857</a>)</li>
+        <li><s>Add MLDeviceType npu, a Neural Processing Unit (NPU) device type (<a href="https://github.com/webmachinelearning/webnn/pull/696">#696</a>)</s> - this feature was added and removed since previous publication to simplify device selection, see <a href="https://github.com/webmachinelearning/webnn/pull/809">#809</a></li>
+        <li>Add destroy() methods for MLContext and MLGraph, specify context loss behavior and error reporting (<a href="https://github.com/webmachinelearning/webnn/pull/744">#744</a>)</li>
+        <li>Add an optional axis parameter to softmax operation (<a href="https://github.com/webmachinelearning/webnn/pull/649">#649</a>)</li>
+        <li>Add outputDataType to argmin/argmax to support specifying output data type (<a href="https://github.com/webmachinelearning/webnn/pull/730">#730</a>)</li>
+        <li>Allow arbitrary axes for resample2d to generalize resample2d to work with any axes (<a href="https://github.com/webmachinelearning/webnn/pull/752">#752</a>)</li>
+        <li>Add Resample data type uint8/int8 to extend resample to support 8-bit integer types (<a href="https://github.com/webmachinelearning/webnn/pull/891">#891</a>)</li>
+        <li>Simplify operand layout support of conv2d and pool2d operations, remove MLRoundingType from pool2d, simplify layout support (<a href="https://github.com/webmachinelearning/webnn/pull/770">#770</a>)</li>
+        <li>Restrict padding options to better match backend limits (<a href="https://github.com/webmachinelearning/webnn/pull/843">#843</a>)</li>
+    </ul>
+
+    <p>Other changes that do not add new features (<a href="https://www.w3.org/policies/process/#class-3">class 3</a>)</p>
+    <ul>
+        <li>Remove MLContext.compute() method in favor of MLTensor API (<a href="https://github.com/webmachinelearning/webnn/pull/795">#795</a>)</li>
+        <li>Remove MLDeviceType to simplify device selection by removing device type enumeration (<a href="https://github.com/webmachinelearning/webnn/pull/809">#809</a>)</li>
+        <li>Convert MLOperand methods to readonly attributes and change dataType() and shape() from methods to attributes (<a href="https://github.com/webmachinelearning/webnn/pull/774">#774</a>)</li>
+        <li>Make MLOperandDescriptor.shape a required property (<a href="https://github.com/webmachinelearning/webnn/pull/764">#764</a>)</li>
+        <li>Allow MLGraphBuilder.build() to be called only once to restrict build method to single invocation (<a href="https://github.com/webmachinelearning/webnn/pull/717">#717</a>)</li>
+        <li>Remove fillSequence overload of constant() to remove sequence-based constant creation (<a href="https://github.com/webmachinelearning/webnn/pull/656">#656</a>)</li>
+        <li>Swap parameters of scalar constant() operand method to reorder parameters for consistency (<a href="https://github.com/webmachinelearning/webnn/pull/650">#650</a>)</li>
+        <li>Remove argmin/argmax selectLastIndex parameter to simplify argmin/argmax API (<a href="https://github.com/webmachinelearning/webnn/pull/722">#722</a>)</li>
+        <li>Rename cast/constant parameter type to dataType for consistency across the API (<a href="https://github.com/webmachinelearning/webnn/pull/888">#888</a>)</li>
+        <li>Replace MLActivation with MLRecurrentNetworkActivation for a more specific type for recurrent network activations (<a href="https://github.com/webmachinelearning/webnn/pull/718">#718</a>)</li>
+        <li>Change DOMString to USVString for better Unicode support (<a href="https://github.com/webmachinelearning/webnn/pull/715">#715</a>)</li>
+        <li>Rename parameter names of where to improve parameter naming for clarity (<a href="https://github.com/webmachinelearning/webnn/pull/719">#719</a>)</li>
+        <li>Rename member output to outputs of MLLstmCellSupportLimits for consistency (<a href="https://github.com/webmachinelearning/webnn/pull/757">#757</a>)</li>
+        <li>Reject promises for in-progress operations on destroyed MLTensor for proper promise rejection (<a href="https://github.com/webmachinelearning/webnn/pull/799">#799</a>)</li>
+        <li>Specify operand data type constraints of operations to enable data type validation rules (<a href="https://github.com/webmachinelearning/webnn/pull/646">#646</a>)</li>
+        <li>Add missing validation steps for several ops for validation improvements (<a href="https://github.com/webmachinelearning/webnn/pull/820">#820</a>)</li>
+        <li>Add missing validation for pad(), slice(), and split() to enhance validation for array operations (<a href="https://github.com/webmachinelearning/webnn/pull/690">#690</a>)</li>
+        <li>Simplify, correct, and add validation for GRU/LSTM  for improved recurrent network validation (<a href="https://github.com/webmachinelearning/webnn/pull/659">#659</a>)</li>
+        <li>Validate hidden size of GRU and LSTM operators (<a href="https://github.com/webmachinelearning/webnn/pull/644">#644</a>)</li>
+        <li>Validate restriction of output padding in convTranspose2d for stricter validation for transposed convolution (<a href="https://github.com/webmachinelearning/webnn/pull/631">#631</a>)</li>
+        <li>Enhance gather operation validation (<a href="https://github.com/webmachinelearning/webnn/pull/642">#642</a>)</li>
+        <li>General validation improvements (<a href="https://github.com/webmachinelearning/webnn/pull/643">#643</a>)</li>
+        <li>Improve resource validation (<a href="https://github.com/webmachinelearning/webnn/pull/622">#622</a>)</li>
+        <li>Define error handling of MLNamedArrayBufferViews transfer algorithm to properly handle errors for buffer transfers (<a href="https://github.com/webmachinelearning/webnn/pull/723">#723</a>)</li>
+        <li>Update dimension valid range to signed integer (<a href="https://github.com/webmachinelearning/webnn/pull/738">#738</a>)</li>
+        <li>Introduce "valid dimension" concept to formalize dimension validity (<a href="https://github.com/webmachinelearning/webnn/pull/641">#641</a>)</li>
+        <li>Ensure object creation specifies the realm for proper realm handling for object creation (<a href="https://github.com/webmachinelearning/webnn/pull/810">#810</a>)</li>
+        <li>Clarify division operator rounding (<a href="https://github.com/webmachinelearning/webnn/pull/909">#909</a>)</li>
+        <li>Correct pad scalar inconsistency (<a href="https://github.com/webmachinelearning/webnn/pull/894">#894</a>)</li>
+        <li>Fix opSupportLimits error for split op (<a href="https://github.com/webmachinelearning/webnn/pull/776">#776</a>)</li>
+        <li>Use EnforceRange for proper range enforcement in softmax() axis argument (<a href="https://github.com/webmachinelearning/webnn/pull/746">#746</a>)</li>
+        <li>Add missing definitions of inputShape to conv2d algorithms (<a href="https://github.com/webmachinelearning/webnn/pull/680">#680</a>)</li>
+        <li>Fix unidirectionally broadcast shapes steps (<a href="https://github.com/webmachinelearning/webnn/pull/663">#663</a>)</li>
+        <li>Fix compute() promise rejection behavior if buffer transferring fails (<a href="https://github.com/webmachinelearning/webnn/pull/639">#639</a>)</li>
+        <li>Update ArrayBufferView compatibility table with 64-bit integer types (<a href="https://github.com/webmachinelearning/webnn/pull/698">#698</a>)</li>
+    </ul>
+
+    <p>Changes that do not functionally affect interpretation of the document (<a href="https://www.w3.org/policies/process/#class-2">class 2</a>)</p>
+    <ul>
+        <li>Make operand data type and rank validation table-driven for a systematic approach to validation (<a href="https://github.com/webmachinelearning/webnn/pull/657">#657</a>)</li>
+        <li>Add non-normative table of operators by category (<a href="https://github.com/webmachinelearning/webnn/pull/868">#868</a>)</li>
+        <li>Clarify cast() op behavior between different data types (<a href="https://github.com/webmachinelearning/webnn/pull/726">#726</a>)</li>
+        <li>Clarify interpolation algorithms for resample2d (<a href="https://github.com/webmachinelearning/webnn/pull/816">#816</a>)</li>
+        <li>Clarify reduction with empty axes and scalar input to clarify edge cases (<a href="https://github.com/webmachinelearning/webnn/pull/741">#741</a>)</li>
+        <li>Add note about no-op graphs (<a href="https://github.com/webmachinelearning/webnn/pull/665">#665</a>)</li>
+        <li>Add note about keepDimensions of reduction ops to clarify reduction operation behavior (<a href="https://github.com/webmachinelearning/webnn/pull/648">#648</a>)</li>
+        <li>Reorganize emulation documentation (<a href="https://github.com/webmachinelearning/webnn/pull/598">#598</a>)</li>
+        <li>Add decompositions for reduceLogSum, reduceLogSumExp, and reduceSumSquare (<a href="https://github.com/webmachinelearning/webnn/pull/637">#637</a>)</li>
+        <li>Remove obsolete note about interop issues with clamp() minValue == maxValue (<a href="https://github.com/webmachinelearning/webnn/pull/684">#684</a>)</li>
+        <li>Update specification boilerplate metadata information (<a href="https://github.com/webmachinelearning/webnn/pull/769">#769</a>)</li>
+    </ul>
+
+    <p>Horizontal (<a href="https://www.w3.org/policies/process/#class-2">class 2</a> and <a href="https://www.w3.org/policies/process/#class-3">class 3</a>)</p>
+    <ul>
+        <li>Add architectural resource contention considerations (<a href="https://github.com/webmachinelearning/webnn/pull/765">#765</a>)</li>
+        <li>Add security considerations for Unicode (<a href="https://github.com/webmachinelearning/webnn/pull/851">#851</a>)</li>
+        <li>Add security consideration for computation control-flow attacks (<a href="https://github.com/webmachinelearning/webnn/pull/725">#725</a>)</li>
+        <li>Revise privacy considerations (<a href="https://github.com/webmachinelearning/webnn/pull/890">#890</a>)</li>
+        <li>Add privacy considerations for opSupportLimits() fingerprinting (<a href="https://github.com/webmachinelearning/webnn/pull/881">#881</a>)</li>
+        <li>Add accessibility considerations (<a href="https://github.com/webmachinelearning/webnn/pull/869">#869</a>)</li>
+        <li>Add internationalization note regarding label usage (<a href="https://github.com/webmachinelearning/webnn/pull/841">#841</a>)</li>
+    </ul>
+
+    <p>Editorial (<a href="https://www.w3.org/policies/process/#class-2">class 2</a>)</p>
+    <ul>
+        <li>Various editorial improvements (<a href="https://github.com/webmachinelearning/webnn/pull/834">#834</a>)</li>
+        <li>Various style and wording tweaks (<a href="https://github.com/webmachinelearning/webnn/pull/797">#797</a>)</li>
+        <li>Grammar and spelling corrections (<a href="https://github.com/webmachinelearning/webnn/pull/782">#782</a>)</li>
+        <li>Simplify specification steps with helpers algorithms (<a href="https://github.com/webmachinelearning/webnn/pull/737">#737</a>)</li>
+        <li>Improve type references (<a href="https://github.com/webmachinelearning/webnn/pull/735">#735</a>)</li>
+        <li>Reference WebIDL transferable definition (<a href="https://github.com/webmachinelearning/webnn/pull/732">#732</a>)</li>
+        <li>Avoid "sequence" in prose for improved terminology usage (<a href="https://github.com/webmachinelearning/webnn/pull/729">#729</a>)</li>
+        <li>Improve logic for validating algorithm steps for enhanced linting and validation (<a href="https://github.com/webmachinelearning/webnn/pull/727">#727</a>)</li>
+        <li>Link method argument definitions for Improved cross-references (<a href="https://github.com/webmachinelearning/webnn/pull/721">#721</a>)</li>
+        <li>Remove unnecessary subsections for improved organization (<a href="https://github.com/webmachinelearning/webnn/pull/711">#711</a>)</li>
+        <li>Link to "is empty" not "empty" when adjective intended (<a href="https://github.com/webmachinelearning/webnn/pull/708">#708</a>)</li>
+        <li>Add utilities to ease authoring and review of this specification (<a href="https://github.com/webmachinelearning/webnn/pull/702">#702</a>)</li>
+        <li>Fix "transferred" cross-reference (<a href="https://github.com/webmachinelearning/webnn/pull/679">#679</a>)</li>
+        <li>Make "generically emulated" text a macro to improve authoring experience (<a href="https://github.com/webmachinelearning/webnn/pull/638">#638</a>)</li>
+        <li>Fix emulation error of LSTM by 'backward' and 'both' directions (<a href="https://github.com/webmachinelearning/webnn/pull/802">#802</a>)</li>
+        <li>Fix emulation error of GRU by 'backward' and 'both' directions (<a href="https://github.com/webmachinelearning/webnn/pull/803">#803</a>)</li>
+        <li>Correct typos/JS errors in decompositions (<a href="https://github.com/webmachinelearning/webnn/pull/699">#699</a>)</li>
+    </ul>
+
+    </details>
+
 <pre class="biblio">
 {
   "Models": {
@@ -10735,6 +11888,32 @@ Thanks to Fuqiao Xue and the W3C Internationalization Activity for reviews and s
       "title": "The first-wave models",
       "authors": ["Machine Learning for the Web Community Group"],
       "date": "2020"
+  },
+  "OCP-OFP8": {
+    "href": "https://www.opencompute.org/documents/ocp-8-bit-floating-point-specification-ofp8-revision-1-1-final-pdf",
+    "title": "OCP 8-bit Floating Point Specification (OFP8), Revision 1.1",
+    "authors": [
+      "Stuart Oberman",
+      "Pradeep Dubey",
+      "Marius Cornea",
+      "Andres Rodriguez",
+      "Ian Bratt",
+      "Richard Grisenthwaite",
+      "Andreas Hansson",
+      "Norm Jouppi",
+      "Chiachen Chou",
+      "Gil Tabak",
+      "Amber Huffman",
+      "Michael Schulte",
+      "Ralph Wittig",
+      "Stuart Biles",
+      "Paulius Micikevicius",
+      "Dharmesh Jani",
+      "Summer Deng",
+      "Ron Diamant",
+      "Wojciech Romaszkan"
+    ],
+    "date": "January 2026"
   },
   "NumPy": {
     "href": "https://numpy.org/doc/stable/",
