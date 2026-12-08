@@ -8634,6 +8634,13 @@ partial dictionary MLOpSupportLimits {
     1. If any [=list/item=] in |options|.{{MLPool2dOptions/dilations}} is 0, then [=exception/throw=] a {{TypeError}}.
     1. *Calculate the output shape:*
         1. Let « |windowHeight|, |windowWidth| » be |options|.{{MLPool2dOptions/windowDimensions}}.
+        1. Let « |beginningHeightPadding|, |endingHeightPadding|, |beginningWidthPadding|, |endingWidthPadding| » be |options|.{{MLPool2dOptions/padding}}.
+        1. Let « |strideHeight|, |strideWidth| » be |options|.{{MLPool2dOptions/strides}}.
+        1. Let « |dilationHeight|, |dilationWidth| » be |options|.{{MLPool2dOptions/dilations}}.
+        1. If |dilationHeight| is greater than |inputHeight| or |dilationWidth| is greater than |inputWidth|, then [=exception/throw=] a {{TypeError}}.
+        1. Let |effectiveWindowHeight| be ( |windowHeight| - 1 ) * |dilationHeight| + 1.
+        1. Let |effectiveWindowWidth| be ( |windowWidth| - 1 ) * |dilationWidth| + 1.
+        1. If |beginningHeightPadding| is greater than or equal to |effectiveWindowHeight|, |endingHeightPadding| is greater than or equal to |effectiveWindowHeight|, |beginningWidthPadding| is greater than or equal to |effectiveWindowWidth|, or |endingWidthPadding| is greater than or equal to |effectiveWindowWidth|, then [=exception/throw=] a {{TypeError}}.
         1. Let « |calculatedOutputHeight|, |calculatedOutputWidth| » be the result of [=MLGraphBuilder/calculating conv2d output sizes=] given |inputHeight|, |inputWidth|, |windowHeight|, |windowWidth|, |options|.{{MLPool2dOptions/padding}}, |options|.{{MLPool2dOptions/strides}}, and |options|.{{MLPool2dOptions/dilations}}.
         1. If |options|.{{MLPool2dOptions/outputSizes}} [=map/exists=], then:
             1. Let « |outputHeight|, |outputWidth| » be |options|.{{MLPool2dOptions/outputSizes}}.
@@ -8652,6 +8659,10 @@ partial dictionary MLOpSupportLimits {
                         1. Set |outputHeight| to ceiling(|outputHeight|).
                 </dl>
         1. If either |outputHeight| or |outputWidth| is not a [=valid dimension=], then [=exception/throw=] a {{TypeError}}.
+        1. If ( |outputHeight| - 1 ) * |strideHeight| is greater than or equal to |inputHeight| + |beginningHeightPadding|, or ( |outputWidth| - 1 ) * |strideWidth| is greater than or equal to |inputWidth| + |beginningWidthPadding|, then [=exception/throw=] a {{TypeError}}.
+            <div class="note">
+                Together, the dilation, padding, and final-window checks above guarantee that every pooling window contains at least one element of |input| along each spatial dimension because padded elements are excluded from the pooling reduction.
+            </div>
         1. Switch on |options|.{{MLPool2dOptions/layout}}:
             <dl class=switch>
                 : {{MLInputOperandLayout/"nchw"}}
