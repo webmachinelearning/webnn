@@ -2730,17 +2730,22 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation when the input tensor is 4-D of the {{MLInputOperandLayout/"nchw"}} layout can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function batchNormalization(builder, input, mean, variance, options) {
-      const shape = [1, input.shape[options.axis], 1, 1];
-      return builder.add(
-        builder.mul(
-          builder.reshape(options.scale, shape),
-          builder.div(
-            builder.sub(input, builder.reshape(mean, shape)),
-            builder.sqrt(builder.add(
-              builder.reshape(variance, shape),
-              builder.constant(input.dataType, options.epsilon))))),
-        builder.reshape(options.bias, shape));
+    function batchNormalization(builder, input, mean, variance, options = {}) {
+      const {axis = 1, epsilon = 1e-5, scale, bias} = options;
+      const shape = Array(input.shape.length).fill(1);
+      shape[axis] = input.shape[axis];
+      let output = builder.div(
+        builder.sub(input, builder.reshape(mean, shape)),
+        builder.sqrt(builder.add(
+          builder.reshape(variance, shape),
+          builder.constant(input.dataType, epsilon))));
+      if (scale !== undefined) {
+        output = builder.mul(builder.reshape(scale, shape), output);
+      }
+      if (bias !== undefined) {
+        output = builder.add(output, builder.reshape(bias, shape));
+      }
+      return output;
     }
     </pre>
   </details>
