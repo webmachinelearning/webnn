@@ -5027,11 +5027,12 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function elu(builder, input, options) {
+    function elu(builder, input, options = {}) {
+      const {alpha = 1} = options;
       return builder.add(
         builder.max(builder.constant(input.dataType, 0), input),
         builder.mul(
-          builder.constant(input.dataType, options.alpha),
+          builder.constant(input.dataType, alpha),
           builder.sub(
             builder.exp(builder.min(builder.constant(input.dataType, 0), input)),
             builder.constant(input.dataType, 1))));
@@ -5923,7 +5924,8 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
   </summary>
   <pre highlight="js">
-    function gemm(builder, a, b, options) {
+    function gemm(builder, a, b, options = {}) {
+      const {alpha = 1, beta = 1} = options;
       if (options.aTranspose)
         a = builder.transpose(a);
 
@@ -5931,12 +5933,12 @@ partial dictionary MLOpSupportLimits {
         b = builder.transpose(b);
 
       let ab = builder.matmul(
-        builder.mul(builder.constant(a.dataType, options.alpha), a), b);
+        builder.mul(builder.constant(a.dataType, alpha), a), b);
       return (
         options.c ?
           builder.add(
             ab,
-            builder.mul(builder.constant(a.dataType, options.beta), options.c)) :
+            builder.mul(builder.constant(a.dataType, beta), options.c)) :
           ab);
     }
   </pre>
@@ -6724,12 +6726,13 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function hardSigmoid(builder, input, options) {
+    function hardSigmoid(builder, input, options = {}) {
+      const {alpha = 0.2, beta = 0.5} = options;
       return builder.max(
         builder.min(
           builder.add(
-            builder.mul(builder.constant(input.dataType, options.alpha), input),
-            builder.constant(input.dataType, options.beta)),
+            builder.mul(builder.constant(input.dataType, alpha), input),
+            builder.constant(input.dataType, beta)),
           builder.constant(input.dataType, 1)),
         builder.constant(input.dataType, 0));
     }
@@ -7249,11 +7252,12 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function leakyRelu(builder, input, options) {
+    function leakyRelu(builder, input, options = {}) {
+      const {alpha = 0.01} = options;
       return builder.add(
         builder.max(builder.constant(input.dataType, 0), input),
         builder.mul(
-          builder.constant(input.dataType, options.alpha),
+          builder.constant(input.dataType, alpha),
           builder.min(builder.constant(input.dataType, 0), input)));
     }
     </pre>
@@ -7354,10 +7358,11 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation can be [EMULATED]
     </summary>
     <pre highlight="js">
-    function linear(builder, input, options) {
+    function linear(builder, input, options = {}) {
+      const {alpha = 1, beta = 0} = options;
       return builder.add(
-        builder.mul(input, builder.constant(input.dataType, options.alpha)),
-        builder.constant(input.dataType, options.beta));
+        builder.mul(input, builder.constant(input.dataType, alpha)),
+        builder.constant(input.dataType, beta));
     }
     </pre>
   </details>
