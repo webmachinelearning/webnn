@@ -6977,7 +6977,7 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation when the input tensor is 4-D of the {{MLInputOperandLayout/"nchw"}} layout can be [EMULATED]
   </summary>
   <pre highlight="js">
-    function instanceNormalization(builder, input, options) {
+    function instanceNormalization(builder, input, options = {}) {
       // The reduction of the mean and variance values happens over the spatial
       // dimensions of the input e.g. axis 2 and 3 of the input tensor.
       const reduceOptions = {axes: [2, 3], keepDimensions: true};
@@ -6991,11 +6991,12 @@ partial dictionary MLOpSupportLimits {
       const shape = [1, input.shape[1], 1, 1];
       return builder.add(
         builder.mul(
-          builder.reshape(options.scale, shape),
+          options.scale ? builder.reshape(options.scale, shape) : builder.constant(input.dataType, 1),
           builder.div(
             builder.sub(input, mean),
-            builder.sqrt(builder.add(variance, options.epsilon)))),
-        builder.reshape(options.bias, shape));
+            builder.sqrt(builder.add(
+              variance, builder.constant(input.dataType, options.epsilon ?? 1e-5))))),
+        options.bias ? builder.reshape(options.bias, shape) : builder.constant(input.dataType, 0));
     }
   </pre>
 </details>
@@ -7136,7 +7137,7 @@ partial dictionary MLOpSupportLimits {
     The behavior of this operation when the axes parameter is set to [1,2,3] can be [EMULATED]
   </summary>
   <pre highlight="js">
-    function layerNormalization(builder, input, options) {
+    function layerNormalization(builder, input, options = {}) {
       // The reduction of the mean and variance values happens over the spatial
       // dimensions across all the input features (i.e. all channels) of the input
       // tensor.
@@ -7150,11 +7151,12 @@ partial dictionary MLOpSupportLimits {
       // specified by the values in the axes parameter (i.e. [1,2,3]).
       return builder.add(
         builder.mul(
-          options.scale,
+          options.scale ?? builder.constant(input.dataType, 1),
           builder.div(
             builder.sub(input, mean),
-            builder.sqrt(builder.add(variance, options.epsilon)))),
-        options.bias);
+            builder.sqrt(builder.add(
+              variance, builder.constant(input.dataType, options.epsilon ?? 1e-5))))),
+        options.bias ?? builder.constant(input.dataType, 0));
     }
   </pre>
 </details>
@@ -9163,7 +9165,8 @@ partial dictionary MLOpSupportLimits {
     }
 
     function reduceSumSquare(builder, input, options) {
-      return builder.reduceSum(builder.pow(input, 2), options);
+      const two = builder.constant(input.dataType, 2);
+      return builder.reduceSum(builder.pow(input, two), options);
     }
     </pre>
   </details>
